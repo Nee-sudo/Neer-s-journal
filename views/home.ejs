@@ -1,514 +1,1346 @@
 <!DOCTYPE html>
 <html lang="en" class="scroll-smooth">
 <%- include('partials/head', { title: "Neer's Chronicle - Inner Journal" }) %>
-<body class="bg-journalBg text-journalText font-body antialiased selection:bg-indigo-500/30 selection:text-journalText page-fade-in min-h-screen flex flex-col justify-between">
+<body id="top" class="bg-journalBg text-journalText font-body antialiased selection:bg-indigo-500/30 selection:text-journalText page-fade-in min-h-screen flex flex-col justify-between">
 
     <%- include('partials/nav') %>
 
     <%
+    const userDisplayName = currentUser ? (currentUser.displayName || currentUser.username || 'Neeraj') : 'Neeraj';
+    const userCanWrite = Boolean(typeof canWrite !== 'undefined' && canWrite);
+    const userIsAdmin = Boolean(typeof isAdminNav !== 'undefined' && isAdminNav);
+
     function getMoodEmoji(mood) {
-        const emojis = { Sad: '😢', Okay: '😐', Good: '😊', Great: '😃', Loved: '❤️' };
-        return emojis[mood] || '😐';
+        const emojis = { Sad: '😢', Okay: '😐', Good: '😊', Great: '😃', Loved: '❤️', Diary: '⭐', Note: '📝' };
+        return emojis[mood] || '⭐';
+    }
+
+    function formatShortDate(d) {
+        if (!d) return 'Recent';
+        const dt = new Date(d);
+        if (isNaN(dt.getTime())) return 'Recent';
+        return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+
+    function stripHtmlPreview(html) {
+        return String(html || '')
+            .replace(/<[^>]*>/g, ' ')
+            .replace(/&nbsp;/gi, ' ')
+            .replace(/&amp;/gi, '&')
+            .replace(/&lt;/gi, '<')
+            .replace(/&gt;/gi, '>')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    const journalCovers = [
+        '/img/hero-sunrise.jpg',
+        '/img/sanctuary-hero.jpg',
+        '/img/essay-sunrise-path.jpg',
+        '/img/journal-dusk.jpg'
+    ];
+
+    const journalTints = [
+        'bg-fuchsia-50/90 dark:bg-fuchsia-950/30 border-fuchsia-200/70 dark:border-fuchsia-500/20',
+        'bg-indigo-50/90 dark:bg-indigo-950/30 border-indigo-200/70 dark:border-indigo-500/20',
+        'bg-emerald-50/90 dark:bg-emerald-950/30 border-emerald-200/70 dark:border-emerald-500/20',
+        'bg-purple-50/90 dark:bg-purple-950/30 border-purple-200/70 dark:border-purple-500/20'
+    ];
+
+    const defaultIdols = [
+        {
+            name: 'Osho',
+            img: '/img/osho.jpg',
+            quote: "Don't be afraid of difficulties. The greater the difficulties, the more energy you will have to transform them.",
+            note: 'Whenever I feel overwhelmed, I listen to his dialogues. He speaks authentic truth about natural living.'
+        },
+        {
+            name: 'Ratan Tata',
+            img: '/img/ratan.jpg',
+            quote: 'None can destroy iron, but its own rust can. Likewise, none can destroy a person, but his own mindset.',
+            note: 'Deeply influenced by his humility and his quiet dedication to national progress and philanthropy.'
+        },
+        {
+            name: 'Bill Gates',
+            img: '/img/bill.webp',
+            quote: 'Your most unhappy customers are your greatest source of learning.',
+            note: 'Inspired by his voracious reading habits and systematic approach to global public health solutions.'
+        },
+        {
+            name: 'Mark Zuckerberg',
+            img: '/img/zuck.jpg',
+            quote: 'The biggest risk is not taking any risk. In a changing world, the only guaranteed strategy to fail is taking no risks.',
+            note: 'I respect his technical focus, long-term engineering vision, and speed of building.'
+        }
+    ];
+
+    const galleryFrames = [
+        { src: '/img/sanctuary-hero.jpg', caption: 'Alpine serenity & horizon vistas.' },
+        { src: '/img/essay-sunrise-path.jpg', caption: 'Morning light through quiet trails.' },
+        { src: '/img/hero-moonlight.jpg', caption: 'Crescent moon above twilight peaks.' },
+        { src: '/img/hero-sunrise.jpg', caption: 'Warm dawn over mountain ridges.' },
+        { src: '/img/neer1.jpg', caption: 'Capturing the beauty of slow-paced living.' }
+    ];
+
+    if (photos && photos.length > 0) {
+        photos.slice(0, 5).forEach((p, idx) => {
+            if (p && p.imageUrl && idx < galleryFrames.length) {
+                galleryFrames[idx] = { src: p.imageUrl, caption: p.caption || galleryFrames[idx].caption };
+            }
+        });
+    }
+
+    const totalEntries = entries ? entries.length : 0;
+    const featuredEntries = entries ? entries.slice(0, 4) : [];
+    const remainingEntries = entries && entries.length > 4 ? entries.slice(4) : [];
+    const featuredFriends = friends ? friends.slice(0, 3) : [];
+
+    const learningSkills = (typeof skills !== 'undefined' && Array.isArray(skills)) ? skills : [];
+    const allProjects = (typeof projects !== 'undefined' && Array.isArray(projects)) ? projects : [];
+    const activeEngagements = allProjects.filter(p => p.showInEngagements !== false);
+    const flaggedPortfolio = allProjects.filter(p => Boolean(p.isFeaturedPortfolio));
+    const portfolioProjects = flaggedPortfolio.length > 0 ? flaggedPortfolio : allProjects;
+    const studyTopics = (typeof study !== 'undefined' && Array.isArray(study)) ? study : [];
+    const sprintMilestones = (typeof deadlines !== 'undefined' && Array.isArray(deadlines)) ? deadlines : [];
+    const spokenLanguages = (typeof languages !== 'undefined' && Array.isArray(languages)) ? languages : [];
+    const prodLogs = (typeof productivityLogs !== 'undefined' && Array.isArray(productivityLogs)) ? productivityLogs : [];
+    const focusDoc = (typeof activityDoc !== 'undefined' && activityDoc) ? activityDoc : null;
+    const focusText = (typeof activity !== 'undefined' && activity) ? activity : (focusDoc && focusDoc.text ? focusDoc.text : '');
+
+    function getFlagEmoji(code) {
+        const map = {
+            in: '🇮🇳', gb: '🇬🇧', uk: '🇬🇧', us: '🇺🇸', ru: '🇷🇺',
+            jp: '🇯🇵', de: '🇩🇪', fr: '🇫🇷', es: '🇪🇸', cn: '🇨🇳',
+            kr: '🇰🇷', it: '🇮🇹', pt: '🇵🇹', br: '🇧🇷', ae: '🇦🇪'
+        };
+        return map[String(code || '').toLowerCase()] || '🌐';
+    }
+
+    function getSkillStatusStyle(status) {
+        switch (status) {
+            case 'Completed': return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25';
+            case 'In Progress': return 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border-indigo-500/25';
+            case 'Paused': return 'bg-amber-500/10 text-amber-600 dark:text-amber-300 border-amber-500/25';
+            default: return 'bg-purple-500/10 text-purple-600 dark:text-purple-300 border-purple-500/25';
+        }
+    }
+
+    function getProjectStatusStyle(status) {
+        switch (status) {
+            case 'Completed': return { badge: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30', bar: 'from-emerald-500 to-teal-500', card: 'border-emerald-500/30 bg-emerald-500/[0.03]' };
+            case 'Planning': return { badge: 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/30', bar: 'from-sky-500 to-indigo-500', card: 'border-journalBorder bg-journalSurfaceSoft/45' };
+            case 'Paused': return { badge: 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30', bar: 'from-amber-400 to-orange-500', card: 'border-journalBorder bg-journalSurfaceSoft/45 opacity-90' };
+            default: return { badge: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border-indigo-500/30', bar: 'from-indigo-500 to-purple-600', card: 'border-indigo-500/25 bg-journalSurfaceSoft/60' };
+        }
     }
     %>
 
-    <main class="max-w-7xl mx-auto px-6 py-10 space-y-16 flex-1 w-full">
+    <main class="max-w-[1440px] mx-auto px-4 sm:px-6 py-5 lg:py-6 flex-1 w-full">
 
         <!-- Error Banner -->
         <% if (error) { %>
-            <div class="bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 rounded-2xl p-4 text-sm flex items-center gap-3 shadow-sm">
+            <div class="mb-5 bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 rounded-2xl p-4 text-sm flex items-center gap-3 shadow-sm">
                 <i class="fas fa-exclamation-circle text-lg text-red-500"></i>
                 <span class="font-semibold"><%= error %></span>
             </div>
         <% } %>
 
-        <!-- Hero & Banner Carousel -->
-        <section class="relative h-[320px] md:h-[420px] w-full rounded-3xl overflow-hidden shadow-xl border border-journalBorder group">
-            <div class="banner-slide active absolute inset-0 bg-cover bg-center transition-opacity duration-1000 flex items-end p-8 md:p-12" 
-                 style="background-image: linear-gradient(to top, rgba(11,15,25,0.92) 0%, rgba(11,15,25,0.4) 60%, rgba(11,15,25,0.1) 100%), url('/img/banner.jpeg');">
-                <div class="space-y-3 max-w-2xl">
-                    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-mono">
-                        <span class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse"></span>
-                        CHRONICLE VOLUME I • 2026 EDITION
+        <!-- Desktop App Shell: Left Sanctuary Sidebar + Right Workspace -->
+        <div class="grid grid-cols-1 lg:grid-cols-[228px_minmax(0,1fr)] gap-5 xl:gap-6 items-start">
+
+            <!-- Left Atmospheric Sidebar (Desktop >= 1024px) -->
+            <aside aria-label="Sanctuary Sidebar"
+                   class="hidden lg:flex flex-col justify-between sticky top-[76px] rounded-3xl overflow-hidden shadow-xl border border-indigo-400/20 bg-gradient-to-b from-[#26205a] via-[#1d1847] to-[#141133] text-slate-100 min-h-[calc(100vh-108px)]">
+                <div class="p-3.5 space-y-4">
+                    <!-- Main Space Navigation -->
+                    <nav class="space-y-1">
+                        <a href="/home" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-white/15 text-white border border-white/15 shadow-sm transition-all">
+                            <i class="fas fa-home w-4 text-center text-indigo-200"></i>
+                            <span>Home</span>
+                        </a>
+                        <a href="#journal" data-section-target="journal" class="smart-section-link flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-indigo-100/85 hover:text-white hover:bg-white/10 transition-all">
+                            <i class="fas fa-book-open w-4 text-center text-indigo-300"></i>
+                            <span>Journal</span>
+                        </a>
+                        <a href="/projects" class="flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-indigo-100/85 hover:text-white hover:bg-white/10 transition-all">
+                            <i class="fas fa-cubes w-4 text-center text-indigo-300"></i>
+                            <span>Projects</span>
+                        </a>
+                        <a href="/friendslist" class="flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-indigo-100/85 hover:text-white hover:bg-white/10 transition-all">
+                            <i class="fas fa-user-friends w-4 text-center text-indigo-300"></i>
+                            <span>Friends</span>
+                        </a>
+                        <a href="/idols" class="flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-indigo-100/85 hover:text-white hover:bg-white/10 transition-all">
+                            <i class="fas fa-heart w-4 text-center text-indigo-300"></i>
+                            <span>Inspirations</span>
+                        </a>
+                        <a href="/hustle" class="flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-indigo-100/85 hover:text-white hover:bg-white/10 transition-all">
+                            <i class="fas fa-bolt w-4 text-center text-indigo-300"></i>
+                            <span>Hustle</span>
+                        </a>
+                        <a href="/contact" class="flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-indigo-100/85 hover:text-white hover:bg-white/10 transition-all">
+                            <i class="fas fa-envelope w-4 text-center text-indigo-300"></i>
+                            <span>Contact</span>
+                        </a>
+                    </nav>
+
+                    <!-- My Space Shortcuts -->
+                    <div class="pt-3 border-t border-white/10 space-y-1">
+                        <span class="px-3.5 text-[10px] font-mono uppercase tracking-widest text-indigo-300/75 block pb-1">My Space</span>
+                        <a href="#friends" data-section-target="friends" class="smart-section-link flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-indigo-100/80 hover:text-white hover:bg-white/10 transition-all">
+                            <i class="fas fa-users w-4 text-center text-teal-300"></i>
+                            <span>Circle Nodes</span>
+                        </a>
+                        <a href="#life-saved" data-section-target="life-saved" class="smart-section-link flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-indigo-100/80 hover:text-white hover:bg-white/10 transition-all">
+                            <i class="fas fa-heartbeat w-4 text-center text-pink-300"></i>
+                            <span>Impact Logs</span>
+                        </a>
+                        <a href="#photos" data-section-target="photos" class="smart-section-link flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-indigo-100/80 hover:text-white hover:bg-white/10 transition-all">
+                            <i class="fas fa-images w-4 text-center text-amber-300"></i>
+                            <span>Photo Gallery</span>
+                        </a>
+                        <a href="#life-saved" data-section-target="life-saved" class="smart-section-link flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-indigo-100/80 hover:text-white hover:bg-white/10 transition-all">
+                            <i class="fas fa-hand-holding-heart w-4 text-center text-emerald-300"></i>
+                            <span>Service Logs</span>
+                        </a>
+                        <a href="/dashboard" class="flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-indigo-100/80 hover:text-white hover:bg-white/10 transition-all">
+                            <i class="fas fa-user-circle w-4 text-center text-purple-300"></i>
+                            <span>My Dashboard</span>
+                        </a>
                     </div>
-                    <h2 class="font-display text-3xl md:text-5xl font-extrabold text-white leading-tight tracking-tight">
-                        Welcome to My Personal Sanctuary
-                    </h2>
-                    <p class="text-slate-300 text-sm md:text-base font-reading max-w-lg">
-                        A private space for deep writing, deliberate thinking, and tracking life's meaningful milestones.
+
+                    <!-- Command Center Shortcuts -->
+                    <div class="pt-3 border-t border-white/10 space-y-1">
+                        <span class="px-3.5 text-[10px] font-mono uppercase tracking-widest text-indigo-300/75 block pb-1">Command Center</span>
+                        <a href="#learning" data-section-target="learning" class="smart-section-link flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-indigo-100/80 hover:text-white hover:bg-white/10 transition-all">
+                            <i class="fas fa-brain w-4 text-center text-violet-300"></i>
+                            <span>What I'm Learning</span>
+                        </a>
+                        <a href="#engagements" data-section-target="engagements" class="smart-section-link flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-indigo-100/80 hover:text-white hover:bg-white/10 transition-all">
+                            <i class="fas fa-rocket w-4 text-center text-sky-300"></i>
+                            <span>Active Engagements</span>
+                        </a>
+                        <a href="#productivity" data-section-target="productivity" class="smart-section-link flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-indigo-100/80 hover:text-white hover:bg-white/10 transition-all">
+                            <i class="fas fa-chart-line w-4 text-center text-emerald-300"></i>
+                            <span>Productivity</span>
+                        </a>
+                        <a href="#languages" data-section-target="languages" class="smart-section-link flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-indigo-100/80 hover:text-white hover:bg-white/10 transition-all">
+                            <i class="fas fa-globe-americas w-4 text-center text-cyan-300"></i>
+                            <span>Languages</span>
+                        </a>
+                        <a href="#study-sprints" data-section-target="study-sprints" class="smart-section-link flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-indigo-100/80 hover:text-white hover:bg-white/10 transition-all">
+                            <i class="fas fa-tasks w-4 text-center text-amber-300"></i>
+                            <span>Study &amp; Sprints</span>
+                        </a>
+                        <a href="#portfolio" data-section-target="portfolio" class="smart-section-link flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-medium text-indigo-100/80 hover:text-white hover:bg-white/10 transition-all">
+                            <i class="fas fa-folder-open w-4 text-center text-pink-300"></i>
+                            <span>Featured Portfolio</span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Sidebar Atmospheric Moonlight Footer -->
+                <div class="relative mt-4 h-52 overflow-hidden">
+                    <img src="/img/hero-moonlight.jpg" alt="Starlit mountains" class="w-full h-full object-cover object-right opacity-85">
+                    <div class="absolute inset-0 bg-gradient-to-b from-[#141133] via-[#141133]/40 to-[#0e0b24]/90"></div>
+                    <p class="absolute inset-x-4 bottom-4 text-[11px] font-reading text-indigo-100/90 leading-relaxed m-0">
+                        “A personal space for writing, building, learning and meaningful connections.”
                     </p>
                 </div>
-            </div>
-            <div class="banner-slide absolute inset-0 bg-cover bg-center transition-opacity duration-1000 opacity-0 flex items-end p-8 md:p-12" 
-                 style="background-image: linear-gradient(to top, rgba(11,15,25,0.92) 0%, rgba(11,15,25,0.4) 60%, rgba(11,15,25,0.1) 100%), url('/img/banner1.png');">
-                <div class="space-y-3 max-w-2xl">
-                    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-500/20 border border-purple-500/30 text-purple-300 text-xs font-mono">
-                        <span class="w-2 h-2 rounded-full bg-purple-400 animate-pulse"></span>
-                        LABS & EXPERIMENTS
+            </aside>
+
+            <!-- Right Main Workspace -->
+            <div class="min-w-0 space-y-6">
+
+                <!-- Personalized Panoramic Hero Header -->
+                <section class="relative rounded-3xl overflow-hidden shadow-xl border border-journalBorder min-h-[240px] sm:min-h-[268px] flex items-center">
+                    <img src="/img/hero-sunrise.jpg" alt="Mountain sunrise sanctuary horizon"
+                         class="absolute inset-0 w-full h-full object-cover object-right block dark:hidden transition-opacity duration-500">
+                    <img src="/img/hero-moonlight.jpg" alt="Moonlit sanctuary horizon"
+                         class="absolute inset-0 w-full h-full object-cover object-right hidden dark:block transition-opacity duration-500">
+                    <div class="absolute inset-0"
+                         style="background: linear-gradient(90deg, rgba(20, 17, 48, 0.88) 0%, rgba(28, 24, 66, 0.62) 48%, rgba(28, 24, 66, 0.08) 100%);"></div>
+
+                    <div class="relative z-10 p-6 sm:p-8 lg:px-10 max-w-2xl space-y-4">
+                        <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-950/55 backdrop-blur-md border border-white/30 text-xs font-medium shadow-sm" style="color: #ffffff;">
+                            <span>Welcome Back, <strong class="font-bold" style="color: #ffffff;"><%= userDisplayName %></strong></span>
+                            <span aria-hidden="true">👋</span>
+                        </div>
+
+                        <div class="space-y-2">
+                            <h1 class="font-display text-2xl sm:text-4xl font-extrabold leading-tight tracking-tight m-0" style="color: #ffffff;">
+                                Connect &middot; Reflect &middot; Build
+                            </h1>
+                            <p class="text-xs sm:text-sm md:text-base font-reading max-w-xl leading-relaxed m-0" style="color: rgba(248, 250, 252, 0.92);">
+                                A private space for my thoughts, progress, and meaningful connections with the people who walk alongside me.
+                            </p>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-3 sm:gap-5 pt-1 text-white/95">
+                            <a href="/projects" class="inline-flex items-center gap-2 text-xs hover:text-indigo-200 transition-colors">
+                                <span class="w-7 h-7 rounded-lg bg-white/15 border border-white/20 flex items-center justify-center"><i class="fas fa-code text-[11px]"></i></span>
+                                <span class="flex flex-col leading-tight">
+                                    <strong class="font-semibold">Build</strong>
+                                    <span class="text-[10px] text-slate-200/80">Projects &amp; Tools</span>
+                                </span>
+                            </a>
+                            <a href="#journal" data-section-target="journal" class="smart-section-link inline-flex items-center gap-2 text-xs hover:text-indigo-200 transition-colors">
+                                <span class="w-7 h-7 rounded-lg bg-white/15 border border-white/20 flex items-center justify-center"><i class="fas fa-pen-nib text-[11px]"></i></span>
+                                <span class="flex flex-col leading-tight">
+                                    <strong class="font-semibold">Write</strong>
+                                    <span class="text-[10px] text-slate-200/80">Journal &amp; Essays</span>
+                                </span>
+                            </a>
+                            <a href="#photos" data-section-target="photos" class="smart-section-link inline-flex items-center gap-2 text-xs hover:text-indigo-200 transition-colors">
+                                <span class="w-7 h-7 rounded-lg bg-white/15 border border-white/20 flex items-center justify-center"><i class="fas fa-camera text-[11px]"></i></span>
+                                <span class="flex flex-col leading-tight">
+                                    <strong class="font-semibold">Capture</strong>
+                                    <span class="text-[10px] text-slate-200/80">Photos &amp; Moments</span>
+                                </span>
+                            </a>
+                            <a href="#life-saved" data-section-target="life-saved" class="smart-section-link inline-flex items-center gap-2 text-xs hover:text-indigo-200 transition-colors">
+                                <span class="w-7 h-7 rounded-lg bg-white/15 border border-white/20 flex items-center justify-center"><i class="fas fa-seedling text-[11px]"></i></span>
+                                <span class="flex flex-col leading-tight">
+                                    <strong class="font-semibold">Grow</strong>
+                                    <span class="text-[10px] text-slate-200/80">Habits &amp; Impact</span>
+                                </span>
+                            </a>
+                        </div>
                     </div>
-                    <h2 class="font-display text-3xl md:text-5xl font-extrabold text-white leading-tight tracking-tight">
-                        Explore Creative Engineering
-                    </h2>
-                    <p class="text-slate-300 text-sm md:text-base font-reading max-w-lg">
-                        Documenting systems, applications, and technical breakthroughs crafted with precision.
-                    </p>
-                </div>
-            </div>
-            <div class="banner-slide absolute inset-0 bg-cover bg-center transition-opacity duration-1000 opacity-0 flex items-end p-8 md:p-12" 
-                 style="background-image: linear-gradient(to top, rgba(11,15,25,0.92) 0%, rgba(11,15,25,0.4) 60%, rgba(11,15,25,0.1) 100%), url('/img/connect.jpg');">
-                <div class="space-y-3 max-w-2xl">
-                    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-mono">
-                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                        AUTHENTIC CONNECTION
-                    </div>
-                    <h2 class="font-display text-3xl md:text-5xl font-extrabold text-white leading-tight tracking-tight">
-                        Connect & Collaborate
-                    </h2>
-                    <p class="text-slate-300 text-sm md:text-base font-reading max-w-lg">
-                        Building genuine relationships and offering support to fellow builders along the path.
-                    </p>
-                </div>
-            </div>
-        </section>
+                </section>
 
-        <!-- Stats Overview Bar -->
-        <section class="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div class="glass-panel p-5 rounded-2xl flex items-center gap-4 hover-lift">
-                <div class="w-12 h-12 rounded-xl gradient-bg-primary flex items-center justify-center text-white text-lg shadow-md shadow-indigo-500/20">
-                    <i class="fas fa-book-open"></i>
-                </div>
-                <div>
-                    <span class="text-xs font-mono text-journalMuted uppercase font-semibold">Journal Pages</span>
-                    <h3 class="font-display text-2xl font-bold text-journalText m-0"><%= entries ? entries.length : 0 %></h3>
-                </div>
-            </div>
+                <!-- Center Feed + Right Utility Rail Grid -->
+                <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-6 items-start">
 
-            <div class="glass-panel p-5 rounded-2xl flex items-center gap-4 hover-lift">
-                <div class="w-12 h-12 rounded-xl gradient-bg-teal flex items-center justify-center text-white text-lg shadow-md shadow-teal-500/20">
-                    <i class="fas fa-user-friends"></i>
-                </div>
-                <div>
-                    <span class="text-xs font-mono text-journalMuted uppercase font-semibold">Circle Nodes</span>
-                    <h3 class="font-display text-2xl font-bold text-journalText m-0"><%= friends ? friends.length : 0 %></h3>
-                </div>
-            </div>
+                    <!-- Center Column -->
+                    <div class="min-w-0 space-y-6">
 
-            <div class="glass-panel p-5 rounded-2xl flex items-center gap-4 hover-lift">
-                <div class="w-12 h-12 rounded-xl gradient-bg-purple-pink flex items-center justify-center text-white text-lg shadow-md shadow-pink-500/20">
-                    <i class="fas fa-heart"></i>
-                </div>
-                <div>
-                    <span class="text-xs font-mono text-journalMuted uppercase font-semibold">Impact Logs</span>
-                    <h3 class="font-display text-2xl font-bold text-journalText m-0"><%= lifeSaved ? lifeSaved.length : 0 %></h3>
-                </div>
-            </div>
+                        <!-- 4 KPI Overview Cards -->
+                        <section aria-label="Sanctuary Statistics" class="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                            <a href="#journal" data-section-target="journal" class="smart-section-link bg-gradient-to-br from-white via-indigo-50/85 to-purple-50/75 dark:bg-none dark:bg-journalSurface border border-journalBorder rounded-2xl p-3.5 xl:p-4 flex items-center gap-3 shadow-sm hover:border-indigo-500/40 hover:-translate-y-0.5 transition-all">
+                                <div class="w-10 h-10 xl:w-11 xl:h-11 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-sm xl:text-base shadow-md shadow-indigo-500/20 shrink-0">
+                                    <i class="fas fa-book-open"></i>
+                                </div>
+                                <div class="min-w-0">
+                                    <h3 class="font-display text-xl xl:text-2xl font-extrabold text-journalText m-0 leading-none"><%= totalEntries %></h3>
+                                    <span class="text-[11px] font-medium text-journalMuted block mt-1 leading-tight">Journal Pages</span>
+                                </div>
+                            </a>
 
-            <div class="glass-panel p-5 rounded-2xl flex items-center gap-4 hover-lift">
-                <div class="w-12 h-12 rounded-xl bg-amber-500 flex items-center justify-center text-white text-lg shadow-md shadow-amber-500/20">
-                    <i class="fas fa-star"></i>
-                </div>
-                <div>
-                    <span class="text-xs font-mono text-journalMuted uppercase font-semibold">Key Idols</span>
-                    <h3 class="font-display text-2xl font-bold text-journalText m-0">4</h3>
-                </div>
-            </div>
-        </section>
+                            <a href="#friends" data-section-target="friends" class="smart-section-link bg-gradient-to-br from-white via-teal-50/80 to-cyan-50/70 dark:bg-none dark:bg-journalSurface border border-journalBorder rounded-2xl p-3.5 xl:p-4 flex items-center gap-3 shadow-sm hover:border-teal-500/40 hover:-translate-y-0.5 transition-all">
+                                <div class="w-10 h-10 xl:w-11 xl:h-11 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-600 flex items-center justify-center text-white text-sm xl:text-base shadow-md shadow-teal-500/20 shrink-0">
+                                    <i class="fas fa-users"></i>
+                                </div>
+                                <div class="min-w-0">
+                                    <h3 class="font-display text-xl xl:text-2xl font-extrabold text-journalText m-0 leading-none"><%= friends ? friends.length : 0 %></h3>
+                                    <span class="text-[11px] font-medium text-journalMuted block mt-1 leading-tight">Circle Nodes</span>
+                                </div>
+                            </a>
 
-        <!-- Journal Section -->
-        <section id="journal" class="space-y-6 scroll-mt-24">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-journalBorder pb-4">
-                <div class="space-y-1">
-                    <div class="flex items-center gap-2">
-                        <span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>
-                        <h2 class="font-display text-2xl md:text-3xl font-extrabold text-journalText m-0">
-                            Private Journal
-                        </h2>
-                    </div>
-                    <p class="text-xs font-mono text-journalMuted">REFLECTIVE LOGS & DAILY THOUGHTS</p>
-                </div>
-                <% if (typeof canWrite !== 'undefined' && canWrite) { %>
-                <button onclick="openEditor()" class="btn-primary self-start sm:self-auto">
-                    <i class="fas fa-pen-nib text-xs"></i> New Entry
-                </button>
-                <% } %>
-            </div>
+                            <a href="#life-saved" data-section-target="life-saved" class="smart-section-link bg-gradient-to-br from-white via-pink-50/80 to-rose-50/70 dark:bg-none dark:bg-journalSurface border border-journalBorder rounded-2xl p-3.5 xl:p-4 flex items-center gap-3 shadow-sm hover:border-pink-500/40 hover:-translate-y-0.5 transition-all">
+                                <div class="w-10 h-10 xl:w-11 xl:h-11 rounded-2xl bg-gradient-to-br from-pink-500 to-rose-600 flex items-center justify-center text-white text-sm xl:text-base shadow-md shadow-pink-500/20 shrink-0">
+                                    <i class="fas fa-heart"></i>
+                                </div>
+                                <div class="min-w-0">
+                                    <h3 class="font-display text-xl xl:text-2xl font-extrabold text-journalText m-0 leading-none"><%= lifeSaved ? lifeSaved.length : 0 %></h3>
+                                    <span class="text-[11px] font-medium text-journalMuted block mt-1 leading-tight">Impact Logs</span>
+                                </div>
+                            </a>
 
-            <!-- Scrollable Journal Cards Grid -->
-            <div class="relative group">
-                <div id="journalSlider" class="flex gap-6 overflow-x-auto pb-6 scroll-smooth snap-x snap-mandatory scrollbar-none">
-                    <% if (entries && entries.length > 0) { %>
-                        <% entries.forEach(entry => { %>
-                            <div class="snap-start shrink-0 w-[300px] md:w-[360px] bg-journalSurface border border-journalBorder rounded-2xl p-6 flex flex-col justify-between space-y-4 hover:border-indigo-500/50 hover:shadow-xl transition-all duration-300 relative group/card"
-                                 style="background-color: <%= entry.boxColor || 'var(--color-surface)' %>;">
-                                
-                                <!-- Card Header -->
-                                <div class="space-y-3">
-                                    <div class="flex items-start justify-between gap-3">
-                                        <h3 class="font-display font-bold text-lg md:text-xl m-0 leading-snug" 
-                                            style="color: <%= entry.headingColor || 'var(--color-text)' %>;">
-                                            <%= entry.title %>
-                                        </h3>
-                                        <% if (typeof canWrite !== 'undefined' && canWrite) { %>
-                                        <button onclick="deleteEntry('<%= entry._id %>')" 
-                                                class="text-xs text-red-500/50 hover:text-red-500 transition-colors p-1.5 rounded-lg hover:bg-red-500/10 shrink-0" 
-                                                title="Delete Entry" aria-label="Delete Entry">
-                                            <i class="fas fa-trash"></i>
+                            <a href="#idols" data-section-target="idols" class="smart-section-link bg-gradient-to-br from-white via-amber-50/80 to-orange-50/70 dark:bg-none dark:bg-journalSurface border border-journalBorder rounded-2xl p-3.5 xl:p-4 flex items-center gap-3 shadow-sm hover:border-amber-500/40 hover:-translate-y-0.5 transition-all">
+                                <div class="w-10 h-10 xl:w-11 xl:h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-white text-sm xl:text-base shadow-md shadow-amber-500/20 shrink-0">
+                                    <i class="fas fa-star"></i>
+                                </div>
+                                <div class="min-w-0">
+                                    <h3 class="font-display text-xl xl:text-2xl font-extrabold text-journalText m-0 leading-none"><%= idols && idols.length > 0 ? idols.length : 4 %></h3>
+                                    <span class="text-[11px] font-medium text-journalMuted block mt-1 leading-tight">Key Idols</span>
+                                </div>
+                            </a>
+                        </section>
+
+                        <!-- Private Journal Panel -->
+                        <section id="journal" class="bg-journalSurface border border-journalBorder rounded-3xl p-5 sm:p-6 shadow-sm space-y-5 scroll-mt-24">
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center text-sm">
+                                        <i class="fas fa-pen-nib"></i>
+                                    </div>
+                                    <div>
+                                        <h2 class="font-display text-lg sm:text-xl font-extrabold text-journalText m-0 leading-tight">Private Journal</h2>
+                                        <p class="text-[10px] font-mono uppercase tracking-wider text-journalMuted m-0">REFLECTIVE LOGS &amp; DAILY THOUGHTS</p>
+                                    </div>
+                                </div>
+
+                                <div class="flex items-center gap-3">
+                                    <% if (userCanWrite) { %>
+                                        <button type="button" onclick="openEditor()" class="text-xs font-semibold text-white bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 px-3.5 py-2 rounded-full shadow-sm transition-all inline-flex items-center gap-1.5 cursor-pointer">
+                                            <i class="fas fa-plus text-[10px]"></i>
+                                            <span>New Entry</span>
                                         </button>
-                                        <% } %>
-                                    </div>
-                                    <div class="flex items-center justify-between text-xs font-mono text-journalMuted pt-1">
-                                        <span class="flex items-center gap-1.5">
-                                            <i class="far fa-calendar-alt text-indigo-500"></i>
-                                            <%= entry.createdAt ? new Date(entry.createdAt).toDateString() : 'Not specified' %>
-                                        </span>
-                                        <span class="bg-journalSurface/80 border border-journalBorder px-2.5 py-0.5 rounded-full text-[11px] font-semibold text-journalText shadow-xs">
-                                            <%= entry.mood || 'Okay' %> <%= getMoodEmoji(entry.mood) %>
-                                        </span>
-                                    </div>
-                                </div>
-
-                                <!-- Rich Content Preview -->
-                                <div class="ql-editor font-reading text-sm leading-relaxed overflow-hidden max-h-[130px] relative text-journalText opacity-90"
-                                     style="color: <%= entry.contentColor || 'var(--color-text)' %>;">
-                                    <%- entry.content %>
-                                </div>
-
-                                <!-- Tags & Footer -->
-                                <div class="space-y-3 pt-3 border-t border-journalBorder/30">
-                                    <div class="flex flex-wrap gap-1.5">
-                                        <% if (entry.tags && entry.tags.length > 0) { %>
-                                            <% entry.tags.forEach(tag => { %>
-                                                <span class="text-[10px] font-mono bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 px-2 py-0.5 rounded-md">#<%= tag %></span>
-                                            <% }) %>
-                                        <% } %>
-                                    </div>
-                                    <button onclick="openReadMoreModal(this.previousElementSibling.previousElementSibling.innerHTML)" 
-                                            class="text-xs font-semibold text-journalAccent hover:text-journalAccent-hover flex items-center gap-1.5 transition-colors">
-                                        <span>Read Full Entry</span>
-                                        <i class="fas fa-arrow-right text-[10px] group-hover/card:translate-x-1 transition-transform"></i>
-                                    </button>
+                                    <% } %>
+                                    <% if (remainingEntries.length > 0) { %>
+                                        <button type="button" id="toggleAllEntriesBtn" onclick="toggleMoreEntries()" class="text-xs font-semibold text-journalAccent hover:underline inline-flex items-center gap-1 cursor-pointer">
+                                            <span>View All (<%= totalEntries %>)</span>
+                                            <i class="fas fa-arrow-right text-[10px]"></i>
+                                        </button>
+                                    <% } else { %>
+                                        <a href="/diary" class="text-xs font-semibold text-journalAccent hover:underline inline-flex items-center gap-1">
+                                            <span>View All</span>
+                                            <i class="fas fa-arrow-right text-[10px]"></i>
+                                        </a>
+                                    <% } %>
                                 </div>
                             </div>
-                        <% }) %>
-                    <% } else { %>
-                        <div class="w-full text-center py-16 border border-dashed border-journalBorder rounded-3xl bg-journalSurface/50 space-y-3">
-                            <div class="w-12 h-12 rounded-full bg-indigo-500/10 text-indigo-500 flex items-center justify-center mx-auto text-xl">
-                                <i class="fas fa-pen"></i>
-                            </div>
-                            <p class="text-sm font-reading text-journalMuted">Your chronicle is currently empty.</p>
-                            <% if (typeof canWrite !== 'undefined' && canWrite) { %>
-                            <button onclick="openEditor()" class="btn-primary text-xs">
-                                Create Entry
-                            </button>
-                            <% } %>
-                        </div>
-                    <% } %>
-                </div>
-            </div>
-        </section>
 
-        <!-- Idols / Mentors Section -->
-        <section id="idols" class="space-y-6 scroll-mt-24">
-            <div class="flex items-center justify-between border-b border-journalBorder pb-4">
-                <div class="space-y-1">
-                    <div class="flex items-center gap-2">
-                        <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
-                        <h2 class="font-display text-2xl md:text-3xl font-extrabold text-journalText m-0">
-                            Key Idols & Mentors
-                        </h2>
-                    </div>
-                    <p class="text-xs font-mono text-journalMuted">THINKERS WHO SHAPE INTELLECT & MINDSET</p>
-                </div>
-                <span class="text-xs font-mono text-journalMuted hidden sm:inline">INSPIRATIONS</span>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                <!-- Idol 1 (Osho) -->
-                <div class="deckled-card flex flex-col justify-between space-y-5 hover-lift">
-                    <div class="space-y-4">
-                        <div class="h-48 w-full overflow-hidden rounded-xl border border-journalBorder relative group/img">
-                            <img src="/img/osho.jpg" 
-                                 alt="Osho" class="w-full h-full object-cover group-hover/img:scale-105 transition-transform duration-500">
-                        </div>
-                        <div class="space-y-2">
-                            <h3 class="font-display text-lg font-bold text-journalText m-0">Osho</h3>
-                            <blockquote class="text-xs font-mono text-indigo-600 dark:text-indigo-400 italic bg-indigo-500/5 p-3 rounded-lg border border-indigo-500/10 leading-relaxed">
-                                "Don't be afraid of difficulties. The greater the difficulties, the more energy you will have to transform them."
-                            </blockquote>
-                        </div>
-                        <p class="text-xs font-reading text-journalMuted leading-relaxed">
-                            Whenever I feel overwhelmed, I listen to his dialogues. He speaks authentic truth about natural living.
-                        </p>
-                    </div>
-                </div>
-
-                <!-- Idol 2 (Ratan Tata) -->
-                <div class="deckled-card flex flex-col justify-between space-y-5 hover-lift">
-                    <div class="space-y-4">
-                        <div class="h-48 w-full overflow-hidden rounded-xl border border-journalBorder relative group/img">
-                            <img src="/img/ratan.jpg" 
-                                 alt="Ratan Tata" class="w-full h-full object-cover group-hover/img:scale-105 transition-transform duration-500">
-                        </div>
-                        <div class="space-y-2">
-                            <h3 class="font-display text-lg font-bold text-journalText m-0">Ratan Tata</h3>
-                            <blockquote class="text-xs font-mono text-indigo-600 dark:text-indigo-400 italic bg-indigo-500/5 p-3 rounded-lg border border-indigo-500/10 leading-relaxed">
-                                "None can destroy iron, but its own rust can. Likewise, none can destroy a person, but his own mindset."
-                            </blockquote>
-                        </div>
-                        <p class="text-xs font-reading text-journalMuted leading-relaxed">
-                            Deeply influenced by his humility and his quiet dedication to national progress and philanthropy.
-                        </p>
-                    </div>
-                </div>
-
-                <!-- Idol 3 (Bill Gates) -->
-                <div class="deckled-card flex flex-col justify-between space-y-5 hover-lift">
-                    <div class="space-y-4">
-                        <div class="h-48 w-full overflow-hidden rounded-xl border border-journalBorder relative group/img">
-                            <img src="/img/bill.webp" 
-                                 alt="Bill Gates" class="w-full h-full object-cover group-hover/img:scale-105 transition-transform duration-500">
-                        </div>
-                        <div class="space-y-2">
-                            <h3 class="font-display text-lg font-bold text-journalText m-0">Bill Gates</h3>
-                            <blockquote class="text-xs font-mono text-indigo-600 dark:text-indigo-400 italic bg-indigo-500/5 p-3 rounded-lg border border-indigo-500/10 leading-relaxed">
-                                "Your most unhappy customers are your greatest source of learning."
-                            </blockquote>
-                        </div>
-                        <p class="text-xs font-reading text-journalMuted leading-relaxed">
-                            Inspired by his voracious reading habits and systematic approach to global public health solutions.
-                        </p>
-                    </div>
-                </div>
-
-                <!-- Idol 4 (Zuckerberg) -->
-                <div class="deckled-card flex flex-col justify-between space-y-5 hover-lift">
-                    <div class="space-y-4">
-                        <div class="h-48 w-full overflow-hidden rounded-xl border border-journalBorder relative group/img">
-                            <img src="/img/zuck.jpg" 
-                                 alt="Mark Zuckerberg" class="w-full h-full object-cover group-hover/img:scale-105 transition-transform duration-500">
-                        </div>
-                        <div class="space-y-2">
-                            <h3 class="font-display text-lg font-bold text-journalText m-0">Mark Zuckerberg</h3>
-                            <blockquote class="text-xs font-mono text-indigo-600 dark:text-indigo-400 italic bg-indigo-500/5 p-3 rounded-lg border border-indigo-500/10 leading-relaxed">
-                                "The biggest risk is not taking any risk. In a changing world, the only guaranteed strategy to fail is taking no risks."
-                            </blockquote>
-                        </div>
-                        <p class="text-xs font-reading text-journalMuted leading-relaxed">
-                            I respect his technical focus, long-term engineering vision, and speed of building.
-                        </p>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- Friends Section -->
-        <section id="friends" class="space-y-6 scroll-mt-24">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-journalBorder pb-4">
-                <div class="space-y-1">
-                    <div class="flex items-center gap-2">
-                        <span class="w-2.5 h-2.5 rounded-full bg-teal-500"></span>
-                        <h2 class="font-display text-2xl md:text-3xl font-extrabold text-journalText m-0">
-                            Trusted Circle
-                        </h2>
-                    </div>
-                    <p class="text-xs font-mono text-journalMuted">COMPANIONS & FRIENDS MET ALONG THE ROAD</p>
-                </div>
-                <% if (typeof canWrite !== 'undefined' && canWrite) { %>
-                <button onclick="openFriendForm()" class="btn-primary self-start sm:self-auto">
-                    <i class="fas fa-user-plus text-xs"></i> Add Friend Node
-                </button>
-                <% } %>
-            </div>
-
-            <div class="relative group">
-                <div id="friendsSlider" class="flex gap-6 overflow-x-auto pb-6 scroll-smooth snap-x snap-mandatory scrollbar-none">
-                    <% if (friends && friends.length > 0) { %>
-                        <% friends.forEach(friend => { %>
-                            <div class="snap-start shrink-0 w-[290px] md:w-[320px] bg-journalSurface border border-journalBorder rounded-2xl p-6 space-y-4 hover:border-teal-500/50 hover:shadow-lg transition-all duration-300">
-                                <div class="flex items-center gap-3.5">
-                                    <img src="<%= friend.profilePicture || '/img/friend-placeholder.jpg' %>" 
-                                         alt="<%= friend.name %>" class="w-12 h-12 rounded-2xl object-cover border border-journalBorder shadow-sm">
-                                    <div class="space-y-0.5">
-                                        <h3 class="font-display font-bold text-base text-journalText m-0 leading-tight"><%= friend.name %></h3>
-                                        <span class="inline-block text-[10px] font-mono font-semibold bg-teal-500/10 text-teal-600 dark:text-teal-400 px-2 py-0.5 rounded-md border border-teal-500/20">
-                                            <%= friend.jobCategory %>
-                                        </span>
-                                    </div>
-                                </div>
-                                <div class="grid grid-cols-2 gap-2 text-xs font-mono text-journalMuted bg-journalSurfaceSoft p-3 rounded-xl">
-                                    <div>
-                                        <span class="text-[10px] text-journalMuted uppercase block">Origin</span>
-                                        <span class="font-semibold text-journalText"><%= friend.country %></span>
-                                    </div>
-                                    <div>
-                                        <span class="text-[10px] text-journalMuted uppercase block">Mindset</span>
-                                        <span class="font-semibold text-journalText"><%= friend.personality %></span>
-                                    </div>
-                                </div>
-                                <blockquote class="text-xs font-reading text-journalMuted italic bg-journalSurface/50 p-3 rounded-xl border border-journalBorder/40 leading-relaxed">
-                                    "<%= friend.thoughts %>"
-                                </blockquote>
-                            </div>
-                        <% }) %>
-                    <% } else { %>
-                        <div class="w-full text-center py-16 border border-dashed border-journalBorder rounded-3xl bg-journalSurface/50 space-y-3">
-                            <div class="w-12 h-12 rounded-full bg-teal-500/10 text-teal-500 flex items-center justify-center mx-auto text-xl">
-                                <i class="fas fa-users"></i>
-                            </div>
-                            <p class="text-sm font-reading text-journalMuted">Your circle is currently empty.</p>
-                            <% if (typeof canWrite !== 'undefined' && canWrite) { %>
-                            <button onclick="openFriendForm()" class="btn-primary text-xs">
-                                Add Companion
-                            </button>
-                            <% } %>
-                        </div>
-                    <% } %>
-                </div>
-            </div>
-        </section>
-
-        <!-- Lives Saved / Impact Section -->
-        <section id="life-saved" class="space-y-6 scroll-mt-24">
-            <div class="flex items-center justify-between border-b border-journalBorder pb-4">
-                <div class="space-y-1">
-                    <div class="flex items-center gap-2">
-                        <span class="w-2.5 h-2.5 rounded-full bg-pink-500"></span>
-                        <h2 class="font-display text-2xl md:text-3xl font-extrabold text-journalText m-0">
-                            Lives Saved & Impact
-                        </h2>
-                    </div>
-                    <p class="text-xs font-mono text-journalMuted">CHRONICLED STORIES OF EMERGENCY AID & CARING</p>
-                </div>
-                <span class="text-xs font-mono text-journalMuted hidden sm:inline">SERVICE LOGS</span>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
-                <% if (lifeSaved && lifeSaved.length > 0) { %>
-                    <% lifeSaved.forEach(story => { %>
-                        <div class="deckled-card space-y-6 flex flex-col justify-between hover-lift">
-                            <div class="space-y-4">
-                                <div class="h-56 w-full overflow-hidden rounded-xl border border-journalBorder relative">
-                                    <img src="<%= story.photo %>" alt="<%= story.title %>" class="w-full h-full object-cover">
-                                </div>
-                                <div class="space-y-1">
-                                    <h3 class="font-display text-xl font-bold text-journalText m-0"><%= story.title %></h3>
-                                    <p class="text-[11px] font-mono text-indigo-500 font-semibold flex items-center gap-1.5">
-                                        <i class="far fa-clock"></i>
-                                        <%= story.date ? new Date(story.date).toDateString() : 'Not specified' %>
-                                    </p>
-                                </div>
-                                <p class="text-sm font-reading text-journalMuted leading-relaxed">
-                                    <%= story.description %>
-                                </p>
-                            </div>
-
-                            <!-- Comments Section -->
-                            <div class="border-t border-journalBorder/40 pt-4 space-y-3">
-                                <h4 class="font-display text-xs font-bold text-journalText uppercase tracking-wider flex items-center gap-2">
-                                    <i class="far fa-comments text-indigo-500"></i> Words & Thoughts (<%= story.comments ? story.comments.length : 0 %>)
-                                </h4>
-                                
-                                <div class="space-y-2 max-h-[140px] overflow-y-auto pr-1 divide-y divide-journalBorder/30">
-                                    <% if (story.comments && story.comments.length > 0) { %>
-                                        <% story.comments.forEach(comment => { %>
-                                            <div class="text-xs space-y-1 pt-2 first:pt-0">
-                                                <div class="flex justify-between items-center">
-                                                    <span class="font-semibold text-indigo-600 dark:text-indigo-400"><%= comment.user %></span>
-                                                    <span class="text-[9px] font-mono text-journalMuted"><%= comment.createdAt ? new Date(comment.createdAt).toLocaleDateString() : '' %></span>
+                            <% if (featuredEntries.length > 0) { %>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5">
+                                    <% featuredEntries.forEach((entry, idx) => { 
+                                        const coverSrc = journalCovers[idx % journalCovers.length];
+                                        const tintClass = journalTints[idx % journalTints.length];
+                                        const excerpt = stripHtmlPreview(entry.content) || 'Open this chronicle note to read the full reflection.';
+                                    %>
+                                        <article class="rounded-2xl border overflow-hidden flex flex-col justify-between transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5 cursor-pointer group/card <%= tintClass %>"
+                                                 onclick="openReadMoreFromCard(this)">
+                                            <div>
+                                                <div class="h-24 w-full overflow-hidden relative">
+                                                    <img src="<%= coverSrc %>" alt="<%= entry.title %>" class="w-full h-full object-cover group-hover/card:scale-105 transition-transform duration-500">
+                                                    <% if (userCanWrite) { %>
+                                                        <button type="button"
+                                                                onclick="event.stopPropagation(); deleteEntry('<%= entry._id %>')"
+                                                                class="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/50 hover:bg-red-600 text-white text-[10px] flex items-center justify-center opacity-0 group-hover/card:opacity-100 transition-opacity"
+                                                                title="Delete Entry" aria-label="Delete Entry">
+                                                            <i class="fas fa-trash"></i>
+                                                        </button>
+                                                    <% } %>
                                                 </div>
-                                                <p class="text-journalMuted font-reading leading-normal"><%= comment.content %></p>
+                                                <div class="p-3.5 space-y-2 min-w-0">
+                                                    <h3 class="font-display font-bold text-sm text-journalText m-0 line-clamp-1"><%= entry.title %></h3>
+                                                    <div class="flex flex-wrap items-center justify-between gap-1.5">
+                                                        <span class="text-[10px] font-mono text-journalMuted whitespace-nowrap flex items-center gap-1">
+                                                            <i class="far fa-calendar-alt text-indigo-500"></i>
+                                                            <%= formatShortDate(entry.createdAt) %>
+                                                        </span>
+                                                        <span class="bg-journalSurface border border-journalBorder px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold text-journalText shrink-0">
+                                                            <%= entry.mood || 'Diary' %> <%= getMoodEmoji(entry.mood) %>
+                                                        </span>
+                                                    </div>
+                                                    <p class="text-xs font-reading text-journalMuted leading-relaxed line-clamp-2 m-0">
+                                                        <%= excerpt %>
+                                                    </p>
+                                                </div>
                                             </div>
+                                            <template class="entry-full-html"><%- entry.content %></template>
+                                            <div class="px-3.5 pb-3 pt-1 flex items-center justify-between text-[11px] font-semibold text-journalAccent">
+                                                <span>Read entry</span>
+                                                <i class="fas fa-arrow-right text-[10px] group-hover/card:translate-x-1 transition-transform"></i>
+                                            </div>
+                                        </article>
+                                    <% }) %>
+                                </div>
+
+                                <% if (remainingEntries.length > 0) { %>
+                                    <div id="moreJournalCards" class="hidden pt-2 border-t border-journalBorder grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5">
+                                        <% remainingEntries.forEach((entry, rIdx) => { 
+                                            const idx = rIdx + 4;
+                                            const coverSrc = journalCovers[idx % journalCovers.length];
+                                            const tintClass = journalTints[idx % journalTints.length];
+                                            const excerpt = stripHtmlPreview(entry.content) || 'Open this chronicle note to read the full reflection.';
+                                        %>
+                                            <article class="rounded-2xl border overflow-hidden flex flex-col justify-between transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5 cursor-pointer group/card <%= tintClass %>"
+                                                     onclick="openReadMoreFromCard(this)">
+                                                <div>
+                                                    <div class="h-24 w-full overflow-hidden relative">
+                                                        <img src="<%= coverSrc %>" alt="<%= entry.title %>" class="w-full h-full object-cover group-hover/card:scale-105 transition-transform duration-500">
+                                                        <% if (userCanWrite) { %>
+                                                            <button type="button"
+                                                                    onclick="event.stopPropagation(); deleteEntry('<%= entry._id %>')"
+                                                                    class="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/50 hover:bg-red-600 text-white text-[10px] flex items-center justify-center opacity-0 group-hover/card:opacity-100 transition-opacity"
+                                                                    title="Delete Entry" aria-label="Delete Entry">
+                                                                <i class="fas fa-trash"></i>
+                                                            </button>
+                                                        <% } %>
+                                                    </div>
+                                                    <div class="p-3.5 space-y-2">
+                                                        <h3 class="font-display font-bold text-sm text-journalText m-0 line-clamp-1"><%= entry.title %></h3>
+                                                        <div class="flex items-center justify-between gap-1.5">
+                                                            <span class="text-[10px] font-mono text-journalMuted whitespace-nowrap flex items-center gap-1">
+                                                                <i class="far fa-calendar-alt text-indigo-500"></i>
+                                                                <%= formatShortDate(entry.createdAt) %>
+                                                            </span>
+                                                            <span class="bg-journalSurface border border-journalBorder px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold text-journalText shrink-0">
+                                                                <%= entry.mood || 'Diary' %> <%= getMoodEmoji(entry.mood) %>
+                                                            </span>
+                                                        </div>
+                                                        <p class="text-xs font-reading text-journalMuted leading-relaxed line-clamp-2 m-0">
+                                                            <%= excerpt %>
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                                <template class="entry-full-html"><%- entry.content %></template>
+                                                <div class="px-3.5 pb-3 pt-1 flex items-center justify-between text-[11px] font-semibold text-journalAccent">
+                                                    <span>Read entry</span>
+                                                    <i class="fas fa-arrow-right text-[10px] group-hover/card:translate-x-1 transition-transform"></i>
+                                                </div>
+                                            </article>
+                                        <% }) %>
+                                    </div>
+                                <% } %>
+                            <% } else { %>
+                                <div class="text-center py-12 border border-dashed border-journalBorder rounded-2xl bg-journalSurfaceSoft/50 space-y-3">
+                                    <div class="w-11 h-11 rounded-full bg-indigo-500/10 text-indigo-500 flex items-center justify-center mx-auto text-lg">
+                                        <i class="fas fa-pen"></i>
+                                    </div>
+                                    <p class="text-sm font-reading text-journalMuted">Your chronicle is currently empty.</p>
+                                    <% if (userCanWrite) { %>
+                                        <button type="button" onclick="openEditor()" class="btn-primary text-xs">Create Entry</button>
+                                    <% } %>
+                                </div>
+                            <% } %>
+                        </section>
+
+                        <!-- Two-Column Split: Key Idols & Mentors + Trusted Circle -->
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+
+                            <!-- Key Idols & Mentors -->
+                            <section id="idols" class="bg-journalSurface border border-journalBorder rounded-3xl p-5 shadow-sm space-y-4 scroll-mt-24">
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-2">
+                                        <div class="w-7 h-7 rounded-lg bg-indigo-500/10 text-indigo-500 flex items-center justify-center text-xs">
+                                            <i class="fas fa-user-tie"></i>
+                                        </div>
+                                        <h2 class="font-display text-base sm:text-lg font-extrabold text-journalText m-0">Key Idols &amp; Mentors</h2>
+                                    </div>
+                                    <a href="/idols" class="text-xs font-semibold text-journalAccent hover:underline whitespace-nowrap">
+                                        View All &rarr;
+                                    </a>
+                                </div>
+
+                                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                                    <% defaultIdols.forEach(idol => { %>
+                                        <button type="button"
+                                                onclick="openIdolModal(this)"
+                                                data-name="<%= idol.name %>"
+                                                data-img="<%= idol.img %>"
+                                                data-quote="<%= idol.quote %>"
+                                                data-note="<%= idol.note %>"
+                                                class="group text-center bg-journalSurfaceSoft/70 hover:bg-indigo-500/10 border border-journalBorder rounded-2xl p-2 transition-all cursor-pointer">
+                                            <div class="aspect-square rounded-xl overflow-hidden mb-1.5 border border-journalBorder">
+                                                <img src="<%= idol.img %>" alt="<%= idol.name %>" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
+                                            </div>
+                                            <span class="block text-[11px] font-semibold text-journalText leading-tight line-clamp-2"><%= idol.name %></span>
+                                        </button>
+                                    <% }) %>
+                                </div>
+                            </section>
+
+                            <!-- Trusted Circle -->
+                            <section id="friends" class="bg-journalSurface border border-journalBorder rounded-3xl p-5 shadow-sm space-y-4 scroll-mt-24">
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-2">
+                                        <div class="w-7 h-7 rounded-lg bg-purple-500/10 text-purple-500 flex items-center justify-center text-xs">
+                                            <i class="fas fa-users"></i>
+                                        </div>
+                                        <h2 class="font-display text-base sm:text-lg font-extrabold text-journalText m-0">Trusted Circle</h2>
+                                    </div>
+                                    <a href="/friendslist" class="text-xs font-semibold text-journalAccent hover:underline whitespace-nowrap">
+                                        View All &rarr;
+                                    </a>
+                                </div>
+
+                                <div class="grid grid-cols-4 gap-2.5 items-start pt-1">
+                                    <% if (featuredFriends.length > 0) { %>
+                                        <% featuredFriends.forEach(friend => { %>
+                                            <a href="/friendslist" class="flex flex-col items-center text-center group space-y-1.5">
+                                                <div class="w-14 h-14 rounded-full p-0.5 bg-gradient-to-tr from-indigo-500 via-purple-500 to-teal-400 shadow-sm group-hover:scale-105 transition-transform">
+                                                    <img src="<%= friend.profilePicture || '/img/friend-placeholder.jpg' %>"
+                                                         onerror="this.onerror=null;this.src='/img/friend-placeholder.jpg';"
+                                                         alt="<%= friend.name %>"
+                                                         class="w-full h-full rounded-full object-cover bg-journalSurface">
+                                                </div>
+                                                <span class="text-xs font-bold text-journalText leading-tight line-clamp-2 w-full"><%= friend.name %></span>
+                                                <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-teal-500/10 text-teal-600 dark:text-teal-300 border border-teal-500/20 truncate max-w-full">
+                                                    <%= friend.jobCategory || 'Friend' %>
+                                                </span>
+                                            </a>
                                         <% }) %>
                                     <% } else { %>
-                                        <p class="text-xs font-mono text-journalMuted italic py-1">No comments posted yet.</p>
+                                        <div class="col-span-3 text-xs font-reading text-journalMuted py-4">No companions added yet.</div>
+                                    <% } %>
+
+                                    <% if (userCanWrite) { %>
+                                        <button type="button" onclick="openFriendForm()" class="flex flex-col items-center text-center group space-y-1.5 cursor-pointer">
+                                            <span class="w-14 h-14 rounded-full border-2 border-dashed border-indigo-400/50 bg-indigo-500/5 group-hover:bg-indigo-500/15 text-indigo-500 flex items-center justify-center text-base transition-colors">
+                                                <i class="fas fa-plus"></i>
+                                            </span>
+                                            <span class="text-xs font-semibold text-journalMuted group-hover:text-journalAccent">Add</span>
+                                        </button>
+                                    <% } else { %>
+                                        <a href="/friendslist" class="flex flex-col items-center text-center group space-y-1.5">
+                                            <span class="w-14 h-14 rounded-full border border-journalBorder bg-journalSurfaceSoft text-journalAccent flex items-center justify-center text-sm transition-colors">
+                                                <i class="fas fa-arrow-right"></i>
+                                            </span>
+                                            <span class="text-xs font-semibold text-journalMuted">Circle</span>
+                                        </a>
+                                    <% } %>
+                                </div>
+                            </section>
+                        </div>
+
+                        <!-- Lives Saved & Impact Banner Card -->
+                        <section id="life-saved" class="relative rounded-3xl overflow-hidden border border-journalBorder shadow-sm scroll-mt-24">
+                            <img src="/img/hero-sunrise.jpg" alt="" class="absolute inset-0 w-full h-full object-cover object-right opacity-45 dark:hidden">
+                            <img src="/img/hero-moonlight.jpg" alt="" class="absolute inset-0 w-full h-full object-cover object-right opacity-35 hidden dark:block">
+                            <div class="relative bg-gradient-to-r from-journalSurface/95 via-journalSurface/80 to-journalSurface/35 backdrop-blur-[2px] p-5 sm:p-6 space-y-5">
+                                <div class="flex flex-wrap items-center justify-between gap-3">
+                                    <div class="flex items-center gap-2.5">
+                                        <div class="w-8 h-8 rounded-xl bg-purple-500/15 text-purple-500 flex items-center justify-center text-sm">
+                                            <i class="fas fa-heartbeat"></i>
+                                        </div>
+                                        <div>
+                                            <h2 class="font-display text-lg font-extrabold text-journalText m-0 leading-tight">Lives Saved &amp; Impact</h2>
+                                            <p class="text-[10px] font-mono uppercase tracking-wider text-journalMuted m-0">CHRONICLED STORIES OF EMERGENCY AID &amp; CARING</p>
+                                        </div>
+                                    </div>
+                                    <% if (userCanWrite) { %>
+                                        <button type="button" onclick="openImpactModal()" class="text-xs font-semibold text-journalAccent hover:underline cursor-pointer">
+                                            + Add Impact Log
+                                        </button>
                                     <% } %>
                                 </div>
 
-                                <form action="/comment/<%= story._id %>" method="POST" class="space-y-2 pt-2">
-                                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                                    <textarea name="content" placeholder="Share your words or encouragement..." required
-                                              class="w-full text-xs font-body bg-journalSurface border border-journalBorder rounded-xl p-3 focus:outline-none focus:border-indigo-500 text-journalText placeholder:text-journalMuted transition-colors shadow-inner h-16 resize-none"></textarea>
-                                    <button type="submit" class="btn-primary text-xs py-1.5 px-4">
-                                        Post Word
+                                <% if (lifeSaved && lifeSaved.length > 0) { %>
+                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                                        <% lifeSaved.forEach(story => { %>
+                                            <div class="bg-journalSurface/95 border border-journalBorder rounded-2xl p-4 space-y-4 shadow-xs">
+                                                <div class="h-44 w-full overflow-hidden rounded-xl border border-journalBorder">
+                                                    <img src="<%= story.photo || '/img/essay-sunrise-path.jpg' %>" alt="<%= story.title %>" class="w-full h-full object-cover">
+                                                </div>
+                                                <div class="space-y-1">
+                                                    <h3 class="font-display text-base font-bold text-journalText m-0"><%= story.title %></h3>
+                                                    <p class="text-[11px] font-mono text-indigo-500 font-semibold flex items-center gap-1.5 m-0">
+                                                        <i class="far fa-clock"></i>
+                                                        <%= story.date ? new Date(story.date).toDateString() : 'Not specified' %>
+                                                    </p>
+                                                </div>
+                                                <p class="text-xs font-reading text-journalMuted leading-relaxed m-0"><%= story.description %></p>
+
+                                                <div class="border-t border-journalBorder/60 pt-3 space-y-2.5">
+                                                    <h4 class="font-display text-[11px] font-bold text-journalText uppercase tracking-wider flex items-center gap-1.5 m-0">
+                                                        <i class="far fa-comments text-indigo-500"></i> Words &amp; Thoughts (<%= story.comments ? story.comments.length : 0 %>)
+                                                    </h4>
+                                                    <div class="space-y-1.5 max-h-[110px] overflow-y-auto pr-1 divide-y divide-journalBorder/30">
+                                                        <% if (story.comments && story.comments.length > 0) { %>
+                                                            <% story.comments.forEach(comment => { %>
+                                                                <div class="text-xs space-y-0.5 pt-1.5 first:pt-0">
+                                                                    <div class="flex justify-between items-center">
+                                                                        <span class="font-semibold text-indigo-600 dark:text-indigo-400"><%= comment.user %></span>
+                                                                        <span class="text-[9px] font-mono text-journalMuted"><%= comment.createdAt ? new Date(comment.createdAt).toLocaleDateString() : '' %></span>
+                                                                    </div>
+                                                                    <p class="text-journalMuted font-reading m-0"><%= comment.content %></p>
+                                                                </div>
+                                                            <% }) %>
+                                                        <% } else { %>
+                                                            <p class="text-[11px] font-mono text-journalMuted italic m-0">No comments posted yet.</p>
+                                                        <% } %>
+                                                    </div>
+                                                    <form action="/comment/<%= story._id %>" method="POST" class="space-y-2 pt-1">
+                                                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                                                        <textarea name="content" placeholder="Share your words or encouragement..." required
+                                                                  class="w-full text-xs font-body bg-journalSurface border border-journalBorder rounded-xl p-2.5 focus:outline-none focus:border-indigo-500 text-journalText placeholder:text-journalMuted h-14 resize-none"></textarea>
+                                                        <button type="submit" class="btn-primary text-xs py-1.5 px-3.5">Post Word</button>
+                                                    </form>
+                                                </div>
+                                            </div>
+                                        <% }) %>
+                                    </div>
+                                <% } else { %>
+                                    <div class="py-6 text-center space-y-2.5 max-w-md mx-auto">
+                                        <div class="w-10 h-10 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-white flex items-center justify-center mx-auto shadow-md shadow-indigo-500/25">
+                                            <i class="fas fa-heartbeat"></i>
+                                        </div>
+                                        <h3 class="font-display text-sm font-bold text-journalText m-0">No emergency logs archived yet.</h3>
+                                        <p class="text-xs font-reading text-journalMuted m-0">When I help someone in need, their story will appear here.</p>
+                                        <% if (userCanWrite) { %>
+                                            <button type="button" onclick="openImpactModal()" class="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 px-4 py-2 rounded-full shadow-md transition-all cursor-pointer">
+                                                <i class="fas fa-plus text-[10px]"></i> Add Impact Log
+                                            </button>
+                                        <% } %>
+                                    </div>
+                                <% } %>
+                            </div>
+                        </section>
+
+                        <!-- Photo Gallery Strip -->
+                        <section id="photos" class="bg-journalSurface border border-journalBorder rounded-3xl p-5 sm:p-6 shadow-sm space-y-4 scroll-mt-24">
+                            <div class="flex items-center justify-between gap-3">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center text-sm">
+                                        <i class="fas fa-camera"></i>
+                                    </div>
+                                    <div>
+                                        <h2 class="font-display text-lg font-extrabold text-journalText m-0 leading-tight">Photo Gallery</h2>
+                                        <p class="text-[10px] font-mono uppercase tracking-wider text-journalMuted m-0">CAPTURING MOMENTS, FRAMES &amp; COZY VIBES</p>
+                                    </div>
+                                </div>
+                                <a href="/#gallery" class="text-xs font-semibold text-journalAccent hover:underline whitespace-nowrap">
+                                    Explore Gallery &rarr;
+                                </a>
+                            </div>
+
+                            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+                                <% galleryFrames.forEach((frame, idx) => { %>
+                                    <button type="button"
+                                            onclick="openPhotoModal('<%= frame.src %>')"
+                                            class="group relative aspect-[4/3] rounded-2xl overflow-hidden border border-journalBorder shadow-xs cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                        <img src="<%= frame.src %>" alt="<%= frame.caption %>" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+                                        <span class="absolute top-2 right-2 w-6 h-6 rounded-full bg-black/50 backdrop-blur-sm text-amber-400 text-[10px] flex items-center justify-center border border-white/20">
+                                            <i class="fas fa-crown"></i>
+                                        </span>
+                                        <div class="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-sm">
+                                            <i class="fas fa-search-plus"></i>
+                                        </div>
                                     </button>
-                                </form>
+                                <% }) %>
+                            </div>
+                        </section>
+
+                        <!-- 8. What I'm Learning -->
+                        <section id="learning" class="bg-journalSurface border border-journalBorder rounded-3xl p-5 sm:p-6 shadow-sm space-y-5 scroll-mt-24">
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center text-sm">
+                                        <i class="fas fa-brain"></i>
+                                    </div>
+                                    <div>
+                                        <h2 class="font-display text-lg font-extrabold text-journalText m-0 leading-tight">What I'm Learning</h2>
+                                        <p class="text-[10px] font-mono uppercase tracking-wider text-journalMuted m-0">ACTIVE LEARNING TRACKS &amp; SKILL PROGRESS</p>
+                                    </div>
+                                </div>
+                                <% if (userIsAdmin) { %>
+                                    <a href="/admin#skillsSection" class="text-xs font-semibold text-journalAccent hover:underline whitespace-nowrap">
+                                        Manage Skills &rarr;
+                                    </a>
+                                <% } %>
+                            </div>
+
+                            <% if (learningSkills.length > 0) { %>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <% learningSkills.forEach(skill => {
+                                        const pct = Math.min(100, Math.max(0, Number(skill.progress) || 0));
+                                        const statusLabel = skill.status || 'Active Study';
+                                        const statusCls = getSkillStatusStyle(statusLabel);
+                                    %>
+                                        <article class="rounded-2xl border border-journalBorder bg-journalSurfaceSoft/55 p-4 flex flex-col justify-between gap-3.5 hover:border-indigo-500/40 hover:shadow-md transition-all">
+                                            <div class="space-y-2.5">
+                                                <div class="flex items-center justify-between gap-2">
+                                                    <div class="flex items-center gap-2 min-w-0">
+                                                        <span class="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500/15 to-purple-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20 flex items-center justify-center text-xs shrink-0">
+                                                            <i class="fas <%= skill.icon || 'fa-brain' %>"></i>
+                                                        </span>
+                                                        <span class="text-[10px] font-mono uppercase tracking-wider text-journalMuted truncate">
+                                                            <%= skill.category || 'Engineering' %>
+                                                        </span>
+                                                    </div>
+                                                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold border shrink-0 <%= statusCls %>">
+                                                        <%= statusLabel %>
+                                                    </span>
+                                                </div>
+                                                <h3 class="font-display text-base font-bold text-journalText m-0"><%= skill.name %></h3>
+                                                <p class="text-xs font-reading text-journalMuted leading-relaxed m-0"><%= skill.desc %></p>
+                                            </div>
+
+                                            <div class="space-y-2 pt-2 border-t border-journalBorder/60">
+                                                <div class="flex items-center justify-between text-[11px] font-mono">
+                                                    <span class="font-bold text-indigo-600 dark:text-indigo-300">Progress: <%= pct %>%</span>
+                                                    <span class="text-journalMuted">Updated <%= formatShortDate(skill.updatedAt || skill.createdAt) %></span>
+                                                </div>
+                                                <div class="w-full h-2 rounded-full bg-journalBorder overflow-hidden">
+                                                    <div class="h-full rounded-full bg-gradient-to-r from-indigo-500 to-purple-600 transition-all duration-500" style="width: <%= pct %>%;"></div>
+                                                </div>
+                                            </div>
+                                        </article>
+                                    <% }) %>
+                                </div>
+                            <% } else { %>
+                                <div class="text-center py-8 border border-dashed border-journalBorder rounded-2xl bg-journalSurfaceSoft/40 space-y-2">
+                                    <p class="text-xs font-reading text-journalMuted m-0">No learning tracks recorded yet.</p>
+                                    <% if (userIsAdmin) { %>
+                                        <a href="/admin#skillsSection" class="inline-flex items-center gap-1.5 text-xs font-semibold text-journalAccent hover:underline">Add Learning Topics in Admin &rarr;</a>
+                                    <% } %>
+                                </div>
+                            <% } %>
+                        </section>
+
+                        <!-- 9. Active Engagements -->
+                        <section id="engagements" class="bg-journalSurface border border-journalBorder rounded-3xl p-5 sm:p-6 shadow-sm space-y-5 scroll-mt-24">
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-8 h-8 rounded-xl bg-purple-500/10 text-purple-500 flex items-center justify-center text-sm">
+                                        <i class="fas fa-rocket"></i>
+                                    </div>
+                                    <div>
+                                        <h2 class="font-display text-lg font-extrabold text-journalText m-0 leading-tight">Active Engagements</h2>
+                                        <p class="text-[10px] font-mono uppercase tracking-wider text-journalMuted m-0">CURRENT PROJECTS, CHALLENGES &amp; DEVELOPMENT</p>
+                                    </div>
+                                </div>
+                                <% if (userIsAdmin) { %>
+                                    <a href="/admin#projectsSection" class="text-xs font-semibold text-journalAccent hover:underline whitespace-nowrap">
+                                        Manage Engagements &rarr;
+                                    </a>
+                                <% } %>
+                            </div>
+
+                            <% if (activeEngagements.length > 0) { %>
+                                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                    <% activeEngagements.forEach(proj => {
+                                        const pct = Math.min(100, Math.max(0, Number(proj.progress) || 0));
+                                        const pStatus = proj.status || (pct === 100 ? 'Completed' : 'Active');
+                                        const st = getProjectStatusStyle(pStatus);
+                                    %>
+                                        <article class="rounded-2xl border p-4 flex flex-col justify-between gap-4 transition-all hover:shadow-md <%= st.card %>">
+                                            <div class="space-y-2.5">
+                                                <div class="flex items-center justify-between gap-2">
+                                                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-journalSurface border border-journalBorder text-journalMuted truncate">
+                                                        <%= proj.category || 'Engineering' %>
+                                                    </span>
+                                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border shrink-0 <%= st.badge %>">
+                                                        <% if (pStatus === 'Completed') { %>
+                                                            <i class="fas fa-check-circle text-[9px]"></i>
+                                                        <% } else if (pStatus === 'Active') { %>
+                                                            <span class="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse"></span>
+                                                        <% } %>
+                                                        <%= pStatus %>
+                                                    </span>
+                                                </div>
+
+                                                <div class="flex items-center gap-2.5 pt-0.5">
+                                                    <span class="w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 flex items-center justify-center text-xs shrink-0">
+                                                        <i class="fas <%= proj.icon || 'fa-laptop-code' %>"></i>
+                                                    </span>
+                                                    <h3 class="font-display text-base font-bold text-journalText m-0 leading-snug"><%= proj.title %></h3>
+                                                </div>
+
+                                                <p class="text-xs font-reading text-journalMuted leading-relaxed m-0"><%= proj.desc %></p>
+                                            </div>
+
+                                            <div class="space-y-2.5 pt-2 border-t border-journalBorder/60">
+                                                <div class="grid grid-cols-2 gap-2 text-[10px] font-mono text-journalMuted">
+                                                    <div>
+                                                        <span class="block uppercase opacity-75">Start</span>
+                                                        <strong class="text-journalText"><%= proj.startDate ? formatShortDate(proj.startDate) : 'Ongoing' %></strong>
+                                                    </div>
+                                                    <div class="text-right">
+                                                        <span class="block uppercase opacity-75">Target</span>
+                                                        <strong class="text-journalText"><%= proj.date ? formatShortDate(proj.date) : 'Open' %></strong>
+                                                    </div>
+                                                </div>
+                                                <div class="space-y-1">
+                                                    <div class="flex items-center justify-between text-[11px] font-mono">
+                                                        <span class="text-journalMuted">Completion</span>
+                                                        <span class="font-bold text-journalText"><%= pct %>%</span>
+                                                    </div>
+                                                    <div class="w-full h-1.5 rounded-full bg-journalBorder overflow-hidden">
+                                                        <div class="h-full rounded-full bg-gradient-to-r <%= st.bar %>" style="width: <%= pct %>%;"></div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </article>
+                                    <% }) %>
+                                </div>
+                            <% } else { %>
+                                <div class="text-center py-8 border border-dashed border-journalBorder rounded-2xl bg-journalSurfaceSoft/40 space-y-2">
+                                    <p class="text-xs font-reading text-journalMuted m-0">No active engagements logged yet.</p>
+                                    <% if (userIsAdmin) { %>
+                                        <a href="/admin#projectsSection" class="inline-flex items-center gap-1.5 text-xs font-semibold text-journalAccent hover:underline">Manage Engagements in Admin &rarr;</a>
+                                    <% } %>
+                                </div>
+                            <% } %>
+                        </section>
+
+                        <!-- 10. 90-Day Productivity Timeline -->
+                        <section id="productivity" class="bg-journalSurface border border-journalBorder rounded-3xl p-5 sm:p-6 shadow-sm space-y-5 scroll-mt-24">
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center text-sm">
+                                        <i class="fas fa-chart-line"></i>
+                                    </div>
+                                    <div>
+                                        <h2 class="font-display text-lg font-extrabold text-journalText m-0 leading-tight">90-Day Productivity Timeline</h2>
+                                        <p class="text-[10px] font-mono uppercase tracking-wider text-journalMuted m-0">STUDY / RESEARCH &bull; GOALS MET &bull; PENDING SPRINT WORK</p>
+                                    </div>
+                                </div>
+
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <% if (prodLogs.length > 0) { %>
+                                        <div class="inline-flex rounded-full bg-journalSurfaceSoft border border-journalBorder p-0.5 text-[10px] font-mono" role="group" aria-label="Timeline Range">
+                                            <button type="button" data-prod-range="30" class="prod-range-btn px-2.5 py-1 rounded-full text-journalMuted hover:text-journalText transition-colors cursor-pointer">30D</button>
+                                            <button type="button" data-prod-range="90" class="prod-range-btn px-2.5 py-1 rounded-full bg-indigo-600 text-white font-bold transition-colors cursor-pointer">90D</button>
+                                            <button type="button" data-prod-range="all" class="prod-range-btn px-2.5 py-1 rounded-full text-journalMuted hover:text-journalText transition-colors cursor-pointer">All</button>
+                                        </div>
+                                    <% } %>
+                                    <% if (userIsAdmin) { %>
+                                        <button type="button" onclick="openProductivityModal()" class="text-xs font-semibold text-white bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 px-3 py-1.5 rounded-full shadow-xs transition-all inline-flex items-center gap-1.5 cursor-pointer">
+                                            <i class="fas fa-plus text-[10px]"></i> Log Day
+                                        </button>
+                                    <% } %>
+                                </div>
+                            </div>
+
+                            <% if (prodLogs.length > 0) { %>
+                                <div class="relative h-[260px] sm:h-[310px] w-full">
+                                    <canvas id="productivityTimelineChart" aria-label="90-Day Productivity Timeline Chart" role="img"></canvas>
+                                </div>
+                                <div class="flex flex-wrap items-center justify-center gap-5 text-xs font-mono text-journalMuted pt-1">
+                                    <span class="inline-flex items-center gap-2"><span class="w-3 h-0.5 bg-[#6366f1] inline-block rounded"></span> Study / Research</span>
+                                    <span class="inline-flex items-center gap-2"><span class="w-3 h-0.5 bg-[#10b981] inline-block rounded"></span> Goals Met</span>
+                                    <span class="inline-flex items-center gap-2"><span class="w-3 h-0.5 border-t-2 border-dashed border-[#f97316] inline-block"></span> Pending Sprint Work</span>
+                                </div>
+                            <% } else { %>
+                                <div class="py-10 px-4 text-center border border-dashed border-journalBorder rounded-2xl bg-journalSurfaceSoft/45 space-y-3">
+                                    <div class="w-11 h-11 rounded-2xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center mx-auto text-lg">
+                                        <i class="fas fa-chart-area"></i>
+                                    </div>
+                                    <div class="space-y-1 max-w-md mx-auto">
+                                        <h3 class="font-display text-sm font-bold text-journalText m-0">No productivity records logged yet</h3>
+                                        <p class="text-xs font-reading text-journalMuted m-0">
+                                            Your 90-Day Productivity Timeline will populate automatically as real daily logs for Study / Research, Goals Met, and Pending Sprint Work are recorded.
+                                        </p>
+                                    </div>
+                                    <% if (userIsAdmin) { %>
+                                        <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
+                                            <button type="button" onclick="openProductivityModal()" class="inline-flex items-center gap-1.5 text-xs font-semibold text-white bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 px-4 py-2 rounded-full shadow-sm transition-all cursor-pointer">
+                                                <i class="fas fa-plus text-[10px]"></i> Log First Productivity Entry
+                                            </button>
+                                            <a href="/admin#productivitySection" class="text-xs font-semibold text-journalAccent hover:underline">Manage in Admin &rarr;</a>
+                                        </div>
+                                    <% } %>
+                                </div>
+                            <% } %>
+                        </section>
+
+                        <!-- 11. Languages I Speak -->
+                        <section id="languages" class="bg-journalSurface border border-journalBorder rounded-3xl p-5 sm:p-6 shadow-sm space-y-5 scroll-mt-24">
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-8 h-8 rounded-xl bg-cyan-500/10 text-cyan-500 flex items-center justify-center text-sm">
+                                        <i class="fas fa-globe-americas"></i>
+                                    </div>
+                                    <div>
+                                        <h2 class="font-display text-lg font-extrabold text-journalText m-0 leading-tight">Languages I Speak</h2>
+                                        <p class="text-[10px] font-mono uppercase tracking-wider text-journalMuted m-0">SPOKEN FLUENCY &amp; LANGUAGE STUDY</p>
+                                    </div>
+                                </div>
+                                <% if (userIsAdmin) { %>
+                                    <a href="/admin#languagesSection" class="text-xs font-semibold text-journalAccent hover:underline whitespace-nowrap">
+                                        Manage Languages &rarr;
+                                    </a>
+                                <% } %>
+                            </div>
+
+                            <% if (spokenLanguages.length > 0) { %>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                                    <% spokenLanguages.forEach(lang => {
+                                        const lPct = Math.min(100, Math.max(0, Number(lang.progress) || 0));
+                                        const isLearning = lang.learningStatus === 'Currently Learning' || lang.learningStatus === 'Practicing';
+                                    %>
+                                        <article class="rounded-2xl border border-journalBorder bg-journalSurfaceSoft/55 p-4 flex flex-col justify-between gap-3 hover:border-indigo-500/35 transition-all">
+                                            <div class="space-y-2.5">
+                                                <div class="flex items-center justify-between gap-2">
+                                                    <div class="flex items-center gap-2.5">
+                                                        <span class="w-9 h-9 rounded-xl bg-journalSurface border border-journalBorder flex items-center justify-center text-lg shadow-xs shrink-0" aria-hidden="true">
+                                                            <%= getFlagEmoji(lang.flagCode) %>
+                                                        </span>
+                                                        <div>
+                                                            <h3 class="font-display text-base font-bold text-journalText m-0 leading-tight"><%= lang.name %></h3>
+                                                            <span class="text-[11px] font-mono text-journalMuted block"><%= lang.proficiency %></span>
+                                                        </div>
+                                                    </div>
+                                                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold border shrink-0 <%= isLearning ? 'bg-purple-500/10 text-purple-600 dark:text-purple-300 border-purple-500/25' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25' %>">
+                                                        <%= lang.learningStatus || 'Fluent' %>
+                                                    </span>
+                                                </div>
+                                                <% if (lang.description) { %>
+                                                    <p class="text-xs font-reading text-journalMuted leading-relaxed m-0"><%= lang.description %></p>
+                                                <% } %>
+                                            </div>
+                                            <div class="space-y-1 pt-1">
+                                                <div class="flex items-center justify-between text-[10px] font-mono text-journalMuted">
+                                                    <span>Proficiency</span>
+                                                    <strong class="text-journalText"><%= lPct %>%</strong>
+                                                </div>
+                                                <div class="w-full h-1.5 rounded-full bg-journalBorder overflow-hidden">
+                                                    <div class="h-full rounded-full bg-gradient-to-r <%= isLearning ? 'from-purple-500 to-pink-500' : 'from-indigo-500 to-cyan-500' %>" style="width: <%= lPct %>%;"></div>
+                                                </div>
+                                            </div>
+                                        </article>
+                                    <% }) %>
+                                </div>
+                            <% } else { %>
+                                <div class="text-center py-8 border border-dashed border-journalBorder rounded-2xl bg-journalSurfaceSoft/40 space-y-2">
+                                    <p class="text-xs font-reading text-journalMuted m-0">No languages added yet.</p>
+                                    <% if (userIsAdmin) { %>
+                                        <a href="/admin#languagesSection" class="inline-flex items-center gap-1.5 text-xs font-semibold text-journalAccent hover:underline">Manage Languages in Admin &rarr;</a>
+                                    <% } %>
+                                </div>
+                            <% } %>
+                        </section>
+
+                        <!-- 12. Current Focus Widget -->
+                        <section id="current-focus" class="relative rounded-3xl overflow-hidden border border-indigo-500/25 bg-gradient-to-r from-indigo-500/[0.08] via-purple-500/[0.06] to-journalSurface p-5 sm:p-6 shadow-sm scroll-mt-24">
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                <div class="flex items-start gap-4">
+                                    <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-600 to-purple-600 text-white flex items-center justify-center text-lg shadow-md shadow-indigo-500/25 shrink-0">
+                                        <i class="fas fa-crosshairs"></i>
+                                    </div>
+                                    <div class="space-y-1.5">
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <h2 class="font-display text-base sm:text-lg font-extrabold text-journalText m-0">
+                                                <%= (focusDoc && focusDoc.title) ? focusDoc.title : "What I'm Focusing On Right Now" %>
+                                            </h2>
+                                            <% if (focusDoc && focusDoc.tag) { %>
+                                                <span class="px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/25 text-[10px] font-mono font-semibold">
+                                                    <%= focusDoc.tag %>
+                                                </span>
+                                            <% } %>
+                                        </div>
+                                        <p id="currentFocusTextDisplay" class="text-sm font-reading text-journalText/90 leading-relaxed m-0">
+                                            <%= focusText || 'No current priority focus set yet.' %>
+                                        </p>
+                                        <% if (focusDoc && focusDoc.updatedAt) { %>
+                                            <span class="text-[10px] font-mono text-journalMuted block">
+                                                Last updated: <%= formatShortDate(focusDoc.updatedAt) %>
+                                            </span>
+                                        <% } %>
+                                    </div>
+                                </div>
+                                <% if (userIsAdmin) { %>
+                                    <button type="button" onclick="openFocusModal()" class="self-start sm:self-center shrink-0 px-3.5 py-2 rounded-full bg-journalSurface border border-journalBorder hover:border-indigo-500 text-xs font-semibold text-journalText hover:text-journalAccent transition-all cursor-pointer">
+                                        <i class="fas fa-pen text-[10px] mr-1"></i> Update Focus
+                                    </button>
+                                <% } %>
+                            </div>
+                        </section>
+
+                        <!-- 13. Study Timelines & Sprints -->
+                        <section id="study-sprints" class="bg-journalSurface border border-journalBorder rounded-3xl p-5 sm:p-6 shadow-sm space-y-5 scroll-mt-24">
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center text-sm">
+                                        <i class="fas fa-calendar-check"></i>
+                                    </div>
+                                    <div>
+                                        <h2 class="font-display text-lg font-extrabold text-journalText m-0 leading-tight">Study Timelines &amp; Sprints</h2>
+                                        <p class="text-[10px] font-mono uppercase tracking-wider text-journalMuted m-0">TOPICS UNDER REVIEW &amp; MILESTONE DEADLINES</p>
+                                    </div>
+                                </div>
+                                <% if (userIsAdmin) { %>
+                                    <a href="/admin#studySection" class="text-xs font-semibold text-journalAccent hover:underline whitespace-nowrap">
+                                        Manage Timelines &rarr;
+                                    </a>
+                                <% } %>
+                            </div>
+
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                                <!-- LEFT: Topics Under Review -->
+                                <div class="rounded-2xl border border-journalBorder bg-journalSurfaceSoft/45 overflow-hidden flex flex-col">
+                                    <div class="px-4 py-3 border-b border-journalBorder bg-journalSurfaceSoft/80 flex items-center justify-between">
+                                        <h3 class="font-display text-sm font-bold text-journalText flex items-center gap-2 m-0">
+                                            <i class="fas fa-book-reader text-indigo-500 text-xs"></i> Topics Under Review
+                                        </h3>
+                                        <span class="text-[10px] font-mono text-journalMuted"><%= studyTopics.length %> topics</span>
+                                    </div>
+                                    <div class="p-3.5 space-y-2.5 flex-1">
+                                        <% if (studyTopics.length > 0) { %>
+                                            <% studyTopics.forEach(item => {
+                                                const sPct = Math.min(100, Math.max(0, Number(item.progress) || 0));
+                                            %>
+                                                <div class="rounded-xl bg-journalSurface border border-journalBorder p-3 space-y-2">
+                                                    <div class="flex items-start justify-between gap-2">
+                                                        <div class="min-w-0">
+                                                            <div class="font-display text-xs sm:text-sm font-bold text-journalText truncate"><%= item.topic %></div>
+                                                            <div class="text-[10px] font-mono text-journalMuted">
+                                                                Reviewed: <%= formatShortDate(item.lastReviewedAt || item.updatedAt) %>
+                                                            </div>
+                                                        </div>
+                                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0 <%= item.status === 'Completed' ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : (item.status === 'Starting Soon' ? 'bg-amber-500/10 text-amber-600 dark:text-amber-300' : 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-300') %>">
+                                                            <%= item.status || 'In Progress' %>
+                                                        </span>
+                                                    </div>
+                                                    <div class="flex items-center gap-2">
+                                                        <div class="flex-1 h-1.5 rounded-full bg-journalBorder overflow-hidden">
+                                                            <div class="h-full rounded-full bg-gradient-to-r from-indigo-500 to-purple-500" style="width: <%= sPct %>%;"></div>
+                                                        </div>
+                                                        <span class="text-[10px] font-mono font-bold text-journalText w-8 text-right"><%= sPct %>%</span>
+                                                    </div>
+                                                </div>
+                                            <% }) %>
+                                        <% } else { %>
+                                            <p class="text-xs font-reading text-journalMuted text-center py-6 m-0">No study topics under review yet.</p>
+                                        <% } %>
+                                    </div>
+                                </div>
+
+                                <!-- RIGHT: Milestones -->
+                                <div class="rounded-2xl border border-journalBorder bg-journalSurfaceSoft/45 overflow-hidden flex flex-col">
+                                    <div class="px-4 py-3 border-b border-journalBorder bg-journalSurfaceSoft/80 flex items-center justify-between">
+                                        <h3 class="font-display text-sm font-bold text-journalText flex items-center gap-2 m-0">
+                                            <i class="fas fa-flag-checkered text-purple-500 text-xs"></i> Milestones
+                                        </h3>
+                                        <span class="text-[10px] font-mono text-journalMuted"><%= sprintMilestones.length %> targets</span>
+                                    </div>
+                                    <div class="p-3.5 space-y-2.5 flex-1">
+                                        <% if (sprintMilestones.length > 0) { %>
+                                            <% sprintMilestones.forEach(item => {
+                                                const mStatus = item.status || 'Pending';
+                                                const isDone = mStatus === 'Completed';
+                                            %>
+                                                <div class="rounded-xl bg-journalSurface border border-journalBorder p-3 flex items-center justify-between gap-3">
+                                                    <div class="flex items-center gap-2.5 min-w-0">
+                                                        <span class="w-7 h-7 rounded-lg flex items-center justify-center text-xs shrink-0 <%= isDone ? 'bg-emerald-500/15 text-emerald-500' : (mStatus === 'In Progress' ? 'bg-indigo-500/15 text-indigo-500' : 'bg-amber-500/15 text-amber-500') %>">
+                                                            <i class="fas <%= isDone ? 'fa-check' : (mStatus === 'In Progress' ? 'fa-spinner' : 'fa-hourglass-half') %>"></i>
+                                                        </span>
+                                                        <div class="min-w-0">
+                                                            <div class="font-display text-xs sm:text-sm font-bold text-journalText truncate <%= isDone ? 'line-through opacity-75' : '' %>"><%= item.task %></div>
+                                                            <div class="text-[10px] font-mono text-journalMuted">
+                                                                Target: <%= item.date ? formatShortDate(item.date) : 'TBD' %>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold shrink-0 <%= isDone ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : (mStatus === 'In Progress' ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-300' : 'bg-slate-500/10 text-journalMuted') %>">
+                                                        <%= mStatus %>
+                                                    </span>
+                                                </div>
+                                            <% }) %>
+                                        <% } else { %>
+                                            <p class="text-xs font-reading text-journalMuted text-center py-6 m-0">No sprint milestones scheduled yet.</p>
+                                        <% } %>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        <!-- 14. Featured Portfolio -->
+                        <section id="portfolio" class="bg-journalSurface border border-journalBorder rounded-3xl p-5 sm:p-6 shadow-sm space-y-5 scroll-mt-24">
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="w-8 h-8 rounded-xl bg-pink-500/10 text-pink-500 flex items-center justify-center text-sm">
+                                        <i class="fas fa-folder-open"></i>
+                                    </div>
+                                    <div>
+                                        <h2 class="font-display text-lg font-extrabold text-journalText m-0 leading-tight">Featured Portfolio</h2>
+                                        <p class="text-[10px] font-mono uppercase tracking-wider text-journalMuted m-0">CRAFTED APPLICATIONS &amp; TECHNICAL SHOWCASE</p>
+                                    </div>
+                                </div>
+                                <a href="/projects" class="text-xs font-semibold text-journalAccent hover:underline whitespace-nowrap">
+                                    View All Projects &rarr;
+                                </a>
+                            </div>
+
+                            <% if (portfolioProjects.length > 0) { %>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <% portfolioProjects.forEach(proj => {
+                                        const pStatus = proj.status || (Number(proj.progress) === 100 ? 'Completed' : 'Active');
+                                        const st = getProjectStatusStyle(pStatus);
+                                        const tagsList = Array.isArray(proj.techStack) ? proj.techStack : [];
+                                    %>
+                                        <article class="rounded-2xl border border-journalBorder bg-journalSurfaceSoft/50 overflow-hidden flex flex-col justify-between hover:border-indigo-500/40 hover:shadow-lg transition-all">
+                                            <div>
+                                                <% if (proj.thumbnail) { %>
+                                                    <div class="h-36 w-full overflow-hidden bg-slate-950 relative border-b border-journalBorder">
+                                                        <img src="<%= proj.thumbnail %>" alt="<%= proj.title %>" class="w-full h-full object-cover">
+                                                        <span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-indigo-950/80 backdrop-blur-md text-[10px] font-mono font-semibold text-indigo-100 border border-white/15">
+                                                            <%= proj.category || 'Engineering' %>
+                                                        </span>
+                                                        <span class="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border backdrop-blur-md <%= st.badge %>">
+                                                            <%= pStatus %>
+                                                        </span>
+                                                    </div>
+                                                <% } %>
+                                                <div class="p-4 space-y-2.5">
+                                                    <% if (!proj.thumbnail) { %>
+                                                        <div class="flex items-center justify-between gap-2">
+                                                            <div class="flex items-center gap-2">
+                                                                <span class="w-9 h-9 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 flex items-center justify-center text-sm">
+                                                                    <i class="fas <%= proj.icon || 'fa-laptop-code' %>"></i>
+                                                                </span>
+                                                                <span class="text-[10px] font-mono uppercase text-journalMuted"><%= proj.category || 'Engineering' %></span>
+                                                            </div>
+                                                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border <%= st.badge %>">
+                                                                <%= pStatus %>
+                                                            </span>
+                                                        </div>
+                                                    <% } %>
+
+                                                    <h3 class="font-display text-base font-bold text-journalText m-0"><%= proj.title %></h3>
+                                                    <p class="text-xs font-reading text-journalMuted leading-relaxed m-0"><%= proj.desc %></p>
+
+                                                    <% if (tagsList.length > 0) { %>
+                                                        <div class="flex flex-wrap gap-1.5 pt-1">
+                                                            <% tagsList.forEach(tag => { %>
+                                                                <span class="text-[10px] font-mono bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 px-2 py-0.5 rounded-md font-semibold">
+                                                                    <%= tag %>
+                                                                </span>
+                                                            <% }) %>
+                                                        </div>
+                                                    <% } %>
+                                                </div>
+                                            </div>
+
+                                            <div class="px-4 py-3 border-t border-journalBorder/60 flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
+                                                <div class="flex items-center gap-4">
+                                                    <% if (proj.githubUrl) { %>
+                                                        <a href="<%= proj.githubUrl %>" target="_blank" rel="noopener noreferrer" class="text-journalAccent hover:underline font-semibold inline-flex items-center gap-1">
+                                                            <i class="fab fa-github"></i> GitHub
+                                                        </a>
+                                                    <% } %>
+                                                    <% if (proj.liveUrl) { %>
+                                                        <a href="<%= proj.liveUrl %>" target="<%= proj.liveUrl.startsWith('/') ? '_self' : '_blank' %>" rel="noopener noreferrer" class="text-journalText hover:text-journalAccent font-semibold inline-flex items-center gap-1">
+                                                            <i class="fas fa-external-link-alt text-[10px]"></i> Live Demo
+                                                        </a>
+                                                    <% } %>
+                                                </div>
+                                                <a href="/projects" class="text-[11px] text-journalMuted hover:text-journalAccent">Details &rarr;</a>
+                                            </div>
+                                        </article>
+                                    <% }) %>
+                                </div>
+                            <% } else { %>
+                                <div class="text-center py-8 border border-dashed border-journalBorder rounded-2xl bg-journalSurfaceSoft/40 space-y-2">
+                                    <p class="text-xs font-reading text-journalMuted m-0">No portfolio projects published yet.</p>
+                                    <a href="/projects" class="inline-flex items-center gap-1.5 text-xs font-semibold text-journalAccent hover:underline">Explore Projects Page &rarr;</a>
+                                </div>
+                            <% } %>
+                        </section>
+
+                    </div>
+
+                    <!-- Right Utility Rail -->
+                    <aside aria-label="Daily Companion Rail" class="space-y-5 xl:sticky xl:top-[76px]">
+
+                        <!-- Interactive Today & Mini Calendar Widget -->
+                        <div class="bg-journalSurface border border-journalBorder rounded-3xl overflow-hidden shadow-sm">
+                            <div class="relative h-24 overflow-hidden flex items-end p-4">
+                                <img src="/img/hero-sunrise.jpg" alt="" class="absolute inset-0 w-full h-full object-cover block dark:hidden">
+                                <img src="/img/hero-moonlight.jpg" alt="" class="absolute inset-0 w-full h-full object-cover hidden dark:block">
+                                <div class="absolute inset-0 bg-gradient-to-t from-[#19153f]/90 via-[#19153f]/45 to-transparent"></div>
+                                <div class="relative z-10" style="color: #ffffff;">
+                                    <h3 class="font-display text-lg font-extrabold m-0 leading-tight" style="color: #ffffff;">Today</h3>
+                                    <p id="todayDateLabel" class="text-[11px] font-mono m-0" style="color: rgba(238, 242, 255, 0.95);"></p>
+                                </div>
+                            </div>
+
+                            <div class="p-4 space-y-3">
+                                <div class="flex items-center justify-between">
+                                    <button type="button" id="calPrevBtn" class="w-7 h-7 rounded-lg hover:bg-journalSurfaceSoft text-journalMuted hover:text-journalAccent flex items-center justify-center transition-colors" aria-label="Previous Month">
+                                        <i class="fas fa-chevron-left text-[10px]"></i>
+                                    </button>
+                                    <span id="calMonthLabel" class="font-display text-xs font-bold text-journalText"></span>
+                                    <button type="button" id="calNextBtn" class="w-7 h-7 rounded-lg hover:bg-journalSurfaceSoft text-journalMuted hover:text-journalAccent flex items-center justify-center transition-colors" aria-label="Next Month">
+                                        <i class="fas fa-chevron-right text-[10px]"></i>
+                                    </button>
+                                </div>
+
+                                <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-mono text-journalMuted">
+                                    <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+                                </div>
+                                <div id="miniCalGrid" class="grid grid-cols-7 gap-1 text-center text-[11px]"></div>
                             </div>
                         </div>
-                    <% }) %>
-                <% } else { %>
-                    <div class="md:col-span-2 text-center py-16 border border-dashed border-journalBorder rounded-3xl bg-journalSurface/50 space-y-2">
-                        <i class="fas fa-heart text-4xl text-journalMuted"></i>
-                        <p class="text-sm font-reading text-journalMuted">No emergency logs archived yet.</p>
-                    </div>
-                <% } %>
-            </div>
-        </section>
 
-        <!-- Gallery Section -->
-        <section id="photos" class="space-y-6 scroll-mt-24">
-            <div class="flex items-center justify-between border-b border-journalBorder pb-4">
-                <div class="space-y-1">
-                    <div class="flex items-center gap-2">
-                        <span class="w-2.5 h-2.5 rounded-full bg-cyan-500"></span>
-                        <h2 class="font-display text-2xl md:text-3xl font-extrabold text-journalText m-0">
-                            Photo Gallery
-                        </h2>
-                    </div>
-                    <p class="text-xs font-mono text-journalMuted">CAPTURING MOMENTS, FRAMES & COZY VIEWS</p>
-                </div>
-                <span class="text-xs font-mono text-journalMuted hidden sm:inline">GALLERY</span>
-            </div>
+                        <!-- Today's Focus Interactive Checklist -->
+                        <div class="bg-journalSurface border border-journalBorder rounded-3xl p-4 sm:p-5 shadow-sm space-y-3">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                    <span class="w-6 h-6 rounded-full bg-indigo-500/15 text-indigo-500 flex items-center justify-center text-xs">
+                                        <i class="fas fa-bullseye"></i>
+                                    </span>
+                                    <h3 class="font-display text-sm font-extrabold text-journalText m-0">Today's Focus</h3>
+                                </div>
+                                <span id="focusCounter" class="text-[10px] font-mono text-journalMuted">0/4</span>
+                            </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <!-- Photo 1 -->
-                <div class="glass-panel p-3.5 rounded-2xl space-y-3 hover-lift cursor-pointer group"
-                     onclick="openPhotoModal('/img/neer1.jpg')">
-                    <div class="h-60 w-full overflow-hidden rounded-xl relative">
-                        <img src="/img/neer1.jpg" alt="Frame I" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
-                        <div class="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xl">
-                            <i class="fas fa-search-plus"></i>
+                            <div id="focusChecklist" class="space-y-2 text-xs font-reading text-journalText">
+                                <label class="flex items-center gap-2.5 cursor-pointer p-1.5 rounded-xl hover:bg-journalSurfaceSoft transition-colors">
+                                    <input type="checkbox" data-focus-id="journal" class="rounded border-journalBorder text-indigo-600 focus:ring-indigo-500">
+                                    <span>Write a journal entry</span>
+                                </label>
+                                <label class="flex items-center gap-2.5 cursor-pointer p-1.5 rounded-xl hover:bg-journalSurfaceSoft transition-colors">
+                                    <input type="checkbox" data-focus-id="project" class="rounded border-journalBorder text-indigo-600 focus:ring-indigo-500">
+                                    <span>Work on a project</span>
+                                </label>
+                                <label class="flex items-center gap-2.5 cursor-pointer p-1.5 rounded-xl hover:bg-journalSurfaceSoft transition-colors">
+                                    <input type="checkbox" data-focus-id="reading" checked class="rounded border-journalBorder text-indigo-600 focus:ring-indigo-500">
+                                    <span>Read for 30 minutes</span>
+                                </label>
+                                <label class="flex items-center gap-2.5 cursor-pointer p-1.5 rounded-xl hover:bg-journalSurfaceSoft transition-colors">
+                                    <input type="checkbox" data-focus-id="sprint" class="rounded border-journalBorder text-indigo-600 focus:ring-indigo-500">
+                                    <span>Plan next sprint</span>
+                                </label>
+                            </div>
                         </div>
-                    </div>
-                    <p class="text-xs font-reading text-journalMuted text-center m-0">"Capturing the beauty of slow-paced living."</p>
-                </div>
 
-                <!-- Photo 2 -->
-                <div class="glass-panel p-3.5 rounded-2xl space-y-3 hover-lift cursor-pointer group"
-                     onclick="openPhotoModal('/img/neer2.jpg')">
-                    <div class="h-60 w-full overflow-hidden rounded-xl relative">
-                        <img src="/img/neer2.jpg" alt="Frame II" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
-                        <div class="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xl">
-                            <i class="fas fa-search-plus"></i>
-                        </div>
-                    </div>
-                    <p class="text-xs font-reading text-journalMuted text-center m-0">"Visual frames that spark ongoing curiosity."</p>
-                </div>
+                        <!-- Quick Actions Panel -->
+                        <div class="bg-journalSurface border border-journalBorder rounded-3xl p-4 sm:p-5 shadow-sm space-y-3">
+                            <div class="flex items-center gap-2">
+                                <i class="fas fa-bolt text-indigo-500 text-xs"></i>
+                                <h3 class="font-display text-sm font-extrabold text-journalText m-0">Quick Actions</h3>
+                            </div>
 
-                <!-- Photo 3 -->
-                <div class="glass-panel p-3.5 rounded-2xl space-y-3 hover-lift cursor-pointer group"
-                     onclick="openPhotoModal('/img/icon.jpg')">
-                    <div class="h-60 w-full overflow-hidden rounded-xl relative">
-                        <img src="/img/icon.jpg" alt="Frame III" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
-                        <div class="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xl">
-                            <i class="fas fa-search-plus"></i>
+                            <div class="grid grid-cols-2 gap-2.5">
+                                <% if (userCanWrite) { %>
+                                    <button type="button" onclick="openEditor()" class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/20 text-journalText text-[11px] font-semibold transition-all cursor-pointer">
+                                        <span class="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 text-white flex items-center justify-center text-xs"><i class="fas fa-plus"></i></span>
+                                        <span>New Entry</span>
+                                    </button>
+                                    <button type="button" onclick="openFriendForm()" class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl bg-teal-500/10 hover:bg-teal-500/20 border border-teal-500/20 text-journalText text-[11px] font-semibold transition-all cursor-pointer">
+                                        <span class="w-7 h-7 rounded-lg bg-teal-500 text-white flex items-center justify-center text-xs"><i class="fas fa-user-plus"></i></span>
+                                        <span>+ Add Friend</span>
+                                    </button>
+                                    <button type="button" onclick="openImpactModal()" class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl bg-pink-500/10 hover:bg-pink-500/20 border border-pink-500/20 text-journalText text-[11px] font-semibold transition-all cursor-pointer">
+                                        <span class="w-7 h-7 rounded-lg bg-pink-500 text-white flex items-center justify-center text-xs"><i class="fas fa-heart"></i></span>
+                                        <span>+ Log Impact</span>
+                                    </button>
+                                    <a href="<%= userIsAdmin ? '/admin#sanctuaryContentSection' : '#photos' %>" class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 text-journalText text-[11px] font-semibold transition-all">
+                                        <span class="w-7 h-7 rounded-lg bg-amber-500 text-white flex items-center justify-center text-xs"><i class="fas fa-camera"></i></span>
+                                        <span>Upload Photo</span>
+                                    </a>
+                                <% } else { %>
+                                    <a href="/diary" class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/20 text-journalText text-[11px] font-semibold transition-all">
+                                        <span class="w-7 h-7 rounded-lg bg-indigo-500 text-white flex items-center justify-center text-xs"><i class="fas fa-feather-alt"></i></span>
+                                        <span>Diary View</span>
+                                    </a>
+                                    <a href="/friendslist" class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl bg-teal-500/10 hover:bg-teal-500/20 border border-teal-500/20 text-journalText text-[11px] font-semibold transition-all">
+                                        <span class="w-7 h-7 rounded-lg bg-teal-500 text-white flex items-center justify-center text-xs"><i class="fas fa-users"></i></span>
+                                        <span>View Circle</span>
+                                    </a>
+                                    <a href="/dashboard" class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/20 text-journalText text-[11px] font-semibold transition-all">
+                                        <span class="w-7 h-7 rounded-lg bg-purple-500 text-white flex items-center justify-center text-xs"><i class="fas fa-user-circle"></i></span>
+                                        <span>Dashboard</span>
+                                    </a>
+                                    <a href="#photos" data-section-target="photos" class="smart-section-link flex flex-col items-center justify-center gap-1.5 p-3 rounded-2xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 text-journalText text-[11px] font-semibold transition-all">
+                                        <span class="w-7 h-7 rounded-lg bg-amber-500 text-white flex items-center justify-center text-xs"><i class="fas fa-images"></i></span>
+                                        <span>Gallery</span>
+                                    </a>
+                                <% } %>
+                            </div>
                         </div>
-                    </div>
-                    <p class="text-xs font-reading text-journalMuted text-center m-0">"Chronicle profile insignia."</p>
+
+                        <!-- Daily Reflection Quote Card -->
+                        <div class="relative rounded-3xl overflow-hidden border border-journalBorder shadow-sm min-h-[210px] flex flex-col justify-start p-5">
+                            <img src="/img/essay-sunrise-path.jpg" alt="" class="absolute inset-0 w-full h-full object-cover object-bottom opacity-75">
+                            <div class="absolute inset-0 bg-gradient-to-b from-purple-100/95 via-purple-100/80 to-transparent dark:from-[#1b1742]/95 dark:via-[#1b1742]/75 dark:to-transparent"></div>
+                            <div class="relative z-10 space-y-2">
+                                <span class="text-3xl font-display font-extrabold text-amber-500 leading-none block">“</span>
+                                <p class="font-display font-bold text-sm text-journalText leading-snug italic m-0">
+                                    Small, consistent actions create a meaningful life.
+                                </p>
+                            </div>
+                        </div>
+                    </aside>
+
                 </div>
             </div>
-        </section>
-
-        <!-- About Section -->
-        <section id="about" class="glass-panel rounded-3xl p-8 md:p-12 text-center max-w-4xl mx-auto space-y-4">
-            <div class="w-14 h-14 rounded-2xl gradient-bg-primary text-white flex items-center justify-center text-xl mx-auto shadow-md shadow-indigo-500/20">
-                <i class="fas fa-user-check"></i>
-            </div>
-            <h2 class="font-display text-2xl font-extrabold text-journalText m-0">About the Author</h2>
-            <p class="text-base font-reading text-journalMuted leading-relaxed max-w-2xl mx-auto">
-                Hi, I'm <strong class="text-indigo-600 dark:text-indigo-400 font-bold">Neeraj Chauhan</strong>. I'm a full stack developer, deep thinker, and empathetic soul dedicated to building stable technological tools, forming authentic long-term friendships, and offering help to people when life requires emergency support. This journal acts as my public footprint and internal archive.
-            </p>
-        </section>
-
+        </div>
     </main>
 
     <!-- Photo Modal Overlay -->
@@ -517,7 +1349,59 @@
             <button onclick="closePhotoModal()" class="absolute top-4 right-4 bg-black/50 hover:bg-black/70 text-white w-10 h-10 flex items-center justify-center rounded-full text-xl backdrop-blur-md transition-colors border border-white/20" aria-label="Close Gallery View">
                 <i class="fas fa-times"></i>
             </button>
-            <img id="photoModalImg" src="" alt="Full view" class="max-h-[85vh] w-auto max-w-full rounded-2xl shadow-2xl display-block border border-white/10">
+            <img id="photoModalImg" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" alt="Full view" class="max-h-[85vh] w-auto max-w-full rounded-2xl shadow-2xl border border-white/10">
+        </div>
+    </div>
+
+    <!-- Idol Inspiration Modal -->
+    <div class="modal" id="idolModal" aria-hidden="true">
+        <div class="modal-content max-w-lg w-[95%] p-6 space-y-4 bg-journalSurface border border-journalBorder rounded-3xl relative shadow-2xl">
+            <button onclick="closeModal('idolModal')" class="absolute top-5 right-5 text-journalMuted hover:text-journalAccent text-lg p-2 rounded-xl border border-journalBorder" aria-label="Close Idol Modal">
+                <i class="fas fa-times"></i>
+            </button>
+            <div class="flex items-center gap-4">
+                <img id="idolModalImg" src="/img/osho.jpg" alt="Mentor" class="w-16 h-16 rounded-2xl object-cover border border-journalBorder">
+                <div>
+                    <span class="text-[10px] font-mono uppercase tracking-widest text-journalAccent">Mentor Inspiration</span>
+                    <h2 id="idolModalName" class="font-display text-xl font-extrabold text-journalText m-0"></h2>
+                </div>
+            </div>
+            <blockquote id="idolModalQuote" class="text-xs sm:text-sm font-mono text-indigo-600 dark:text-indigo-300 italic bg-indigo-500/10 p-4 rounded-2xl border border-indigo-500/20 m-0"></blockquote>
+            <p id="idolModalNote" class="text-sm font-reading text-journalMuted leading-relaxed m-0"></p>
+        </div>
+    </div>
+
+    <!-- Impact Log Creation Modal -->
+    <div class="modal" id="impactModal" aria-hidden="true">
+        <div class="modal-content max-w-lg w-[95%] p-6 space-y-5 bg-journalSurface border border-journalBorder rounded-3xl relative shadow-2xl">
+            <button onclick="closeModal('impactModal')" class="absolute top-5 right-5 text-journalMuted hover:text-journalAccent text-lg p-2 rounded-xl border border-journalBorder" aria-label="Close Impact Modal">
+                <i class="fas fa-times"></i>
+            </button>
+            <div class="space-y-1">
+                <h2 class="font-display text-xl font-extrabold text-journalText flex items-center gap-2 m-0">
+                    <i class="fas fa-heartbeat text-pink-500"></i> Log Impact Story
+                </h2>
+                <p class="text-xs font-mono text-journalMuted m-0">ARCHIVE SERVICE &amp; EMERGENCY AID NOTES</p>
+            </div>
+            <form id="impactForm" class="space-y-4">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <div class="space-y-1">
+                    <label for="impactTitle" class="text-xs font-mono font-bold uppercase text-journalText">Story Title</label>
+                    <input type="text" id="impactTitle" name="title" required placeholder="e.g. Roadside Medical Assist"
+                           class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 focus:outline-none focus:border-pink-500 text-journalText">
+                </div>
+                <div class="space-y-1">
+                    <label for="impactDate" class="text-xs font-mono font-bold uppercase text-journalText">Date</label>
+                    <input type="date" id="impactDate" name="date"
+                           class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 focus:outline-none focus:border-pink-500 text-journalText">
+                </div>
+                <div class="space-y-1">
+                    <label for="impactDesc" class="text-xs font-mono font-bold uppercase text-journalText">Summary</label>
+                    <textarea id="impactDesc" name="description" required rows="3" placeholder="What happened and how were you able to help?"
+                              class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 focus:outline-none focus:border-pink-500 text-journalText"></textarea>
+                </div>
+                <button type="submit" class="w-full btn-primary py-3 rounded-xl font-bold text-sm">Save Impact Log</button>
+            </form>
         </div>
     </div>
 
@@ -550,7 +1434,6 @@
                     <input type="hidden" id="content" name="content">
                 </div>
 
-                <!-- Color suggestion custom visual selector -->
                 <div class="space-y-2">
                     <label class="text-xs font-mono font-bold uppercase tracking-wider text-journalText flex items-center gap-1.5">
                         <i class="fas fa-palette text-indigo-500"></i> Box Background Tint
@@ -558,7 +1441,6 @@
                     <div class="flex flex-wrap items-center gap-3">
                         <input type="color" id="boxColor" name="boxColor" value="#ffffff" 
                                class="w-9 h-9 p-0.5 border border-journalBorder rounded-xl cursor-pointer bg-transparent">
-                        
                         <div class="flex items-center gap-2 bg-journalSurfaceSoft border border-journalBorder px-3 py-1.5 rounded-xl">
                             <span class="text-[10px] font-mono text-journalMuted mr-1 uppercase">suggestions:</span>
                             <button type="button" class="w-5 h-5 rounded-md border border-journalBorder" style="background-color: #ffffff;" onclick="setColor('#ffffff')"></button>
@@ -580,7 +1462,6 @@
                     </div>
                 </div>
 
-                <!-- Mood tactile chips selector -->
                 <div class="space-y-2">
                     <label class="text-xs font-mono font-bold uppercase tracking-wider text-journalText block">Overall Mood</label>
                     <div class="flex flex-wrap gap-2">
@@ -645,6 +1526,7 @@
                             <option value="Engineer">Engineer</option>
                             <option value="Designer">Designer</option>
                             <option value="Teacher">Teacher</option>
+                            <option value="Student">Student</option>
                             <option value="Other">Other</option>
                         </select>
                     </div>
@@ -718,35 +1600,158 @@
         </div>
     </div>
 
+    <% if (userIsAdmin) { %>
+    <!-- Quick Update Current Focus Modal (Admin Only) -->
+    <div class="modal" id="focusModal" aria-hidden="true">
+        <div class="modal-content max-w-lg w-[95%] p-6 space-y-5 bg-journalSurface border border-journalBorder rounded-3xl relative shadow-2xl">
+            <button onclick="closeModal('focusModal')" class="absolute top-5 right-5 text-journalMuted hover:text-journalAccent text-lg p-2 rounded-xl border border-journalBorder" aria-label="Close Focus Modal">
+                <i class="fas fa-times"></i>
+            </button>
+            <div class="space-y-1">
+                <h2 class="font-display text-xl font-extrabold text-journalText flex items-center gap-2 m-0">
+                    <i class="fas fa-crosshairs text-indigo-500"></i> Update Current Focus
+                </h2>
+                <p class="text-xs font-mono text-journalMuted m-0">SYNC PRIMARY PRIORITY TO DATABASE</p>
+            </div>
+            <form id="quickFocusForm" class="space-y-4">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <div class="space-y-1">
+                    <label for="quickFocusTag" class="text-xs font-mono font-bold uppercase text-journalText">Focus Tag</label>
+                    <input type="text" id="quickFocusTag" value="<%= (focusDoc && focusDoc.tag) ? focusDoc.tag : 'Primary Focus' %>" maxlength="60"
+                           class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 focus:outline-none focus:border-indigo-500 text-journalText">
+                </div>
+                <div class="space-y-1">
+                    <label for="quickFocusText" class="text-xs font-mono font-bold uppercase text-journalText">What I'm Focusing On Right Now *</label>
+                    <textarea id="quickFocusText" required rows="3" maxlength="1200"
+                              class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 focus:outline-none focus:border-indigo-500 text-journalText"><%= focusText %></textarea>
+                </div>
+                <button type="submit" class="w-full btn-primary py-3 rounded-xl font-bold text-sm">Save Current Focus</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Log Productivity Entry Modal (Admin Only) -->
+    <div class="modal" id="productivityModal" aria-hidden="true">
+        <div class="modal-content max-w-lg w-[95%] p-6 space-y-5 bg-journalSurface border border-journalBorder rounded-3xl relative shadow-2xl">
+            <button onclick="closeModal('productivityModal')" class="absolute top-5 right-5 text-journalMuted hover:text-journalAccent text-lg p-2 rounded-xl border border-journalBorder" aria-label="Close Productivity Modal">
+                <i class="fas fa-times"></i>
+            </button>
+            <div class="space-y-1">
+                <h2 class="font-display text-xl font-extrabold text-journalText flex items-center gap-2 m-0">
+                    <i class="fas fa-chart-line text-emerald-500"></i> Log Productivity Metrics
+                </h2>
+                <p class="text-xs font-mono text-journalMuted m-0">RECORD OR UPDATE A DAILY CHALLENGE ENTRY</p>
+            </div>
+            <form id="quickProductivityForm" class="space-y-4">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <div class="space-y-1">
+                    <label for="prodDate" class="text-xs font-mono font-bold uppercase text-journalText">Date *</label>
+                    <input type="date" id="prodDate" required
+                           class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 focus:outline-none focus:border-indigo-500 text-journalText">
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="space-y-1">
+                        <label for="prodStudy" class="text-[11px] font-mono font-bold uppercase text-journalText">Study / Research</label>
+                        <input type="number" id="prodStudy" min="0" max="100" step="0.5" value="0" required
+                               class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-3 py-2 text-journalText">
+                    </div>
+                    <div class="space-y-1">
+                        <label for="prodGoals" class="text-[11px] font-mono font-bold uppercase text-journalText">Goals Met</label>
+                        <input type="number" id="prodGoals" min="0" max="100" step="0.5" value="0" required
+                               class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-3 py-2 text-journalText">
+                    </div>
+                    <div class="space-y-1">
+                        <label for="prodPending" class="text-[11px] font-mono font-bold uppercase text-journalText">Pending Work</label>
+                        <input type="number" id="prodPending" min="0" max="100" step="0.5" value="0" required
+                               class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-3 py-2 text-journalText">
+                    </div>
+                </div>
+                <div class="space-y-1">
+                    <label for="prodNote" class="text-xs font-mono font-bold uppercase text-journalText">Optional Note</label>
+                    <input type="text" id="prodNote" maxlength="300" placeholder="e.g. Completed system design notes"
+                           class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 focus:outline-none focus:border-indigo-500 text-journalText">
+                </div>
+                <button type="submit" class="w-full btn-primary py-3 rounded-xl font-bold text-sm">Save Productivity Entry</button>
+            </form>
+        </div>
+    </div>
+    <% } %>
+
     <%- include('partials/footer') %>
 
-    <!-- Quill rich text editor loader and setup scripts -->
+    <!-- Chart.js + Quill rich text editor loader and setup scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
     <script src="https://cdn.quilljs.com/1.3.6/quill.min.js"></script>
     <script>
     const csrfToken = '<%= csrfToken %>';
     const backendUrl = window.location.origin;
 
-    // Custom inline functions exposed to click actions safely
     function openEditor() {
-        document.getElementById('editorModal').classList.add('active');
-        document.getElementById('editorModal').setAttribute('aria-hidden', 'false');
+        const modal = document.getElementById('editorModal');
+        if (modal) {
+            modal.classList.add('active');
+            modal.setAttribute('aria-hidden', 'false');
+        }
     }
 
     function openFriendForm() {
-        document.getElementById('friendModal').classList.add('active');
-        document.getElementById('friendModal').setAttribute('aria-hidden', 'false');
+        const modal = document.getElementById('friendModal');
+        if (modal) {
+            modal.classList.add('active');
+            modal.setAttribute('aria-hidden', 'false');
+        }
+    }
+
+    function openImpactModal() {
+        const modal = document.getElementById('impactModal');
+        if (modal) {
+            modal.classList.add('active');
+            modal.setAttribute('aria-hidden', 'false');
+        }
+    }
+
+    function openFocusModal() {
+        const modal = document.getElementById('focusModal');
+        if (modal) {
+            modal.classList.add('active');
+            modal.setAttribute('aria-hidden', 'false');
+        }
+    }
+
+    function openProductivityModal() {
+        const modal = document.getElementById('productivityModal');
+        const dateEl = document.getElementById('prodDate');
+        if (dateEl && !dateEl.value) {
+            dateEl.value = new Date().toISOString().slice(0, 10);
+        }
+        if (modal) {
+            modal.classList.add('active');
+            modal.setAttribute('aria-hidden', 'false');
+        }
+    }
+
+    function openIdolModal(btn) {
+        const modal = document.getElementById('idolModal');
+        if (!modal || !btn) return;
+        document.getElementById('idolModalImg').src = btn.dataset.img || '/img/osho.jpg';
+        document.getElementById('idolModalName').textContent = btn.dataset.name || '';
+        document.getElementById('idolModalQuote').textContent = '"' + (btn.dataset.quote || '') + '"';
+        document.getElementById('idolModalNote').textContent = btn.dataset.note || '';
+        modal.classList.add('active');
+        modal.setAttribute('aria-hidden', 'false');
     }
 
     function closeModal(modalId) {
-        document.getElementById(modalId).classList.remove('active');
-        document.getElementById(modalId).setAttribute('aria-hidden', 'true');
+        const modal = document.getElementById(modalId);
+        if (modal) {
+            modal.classList.remove('active');
+            modal.setAttribute('aria-hidden', 'true');
+        }
     }
 
     function setColor(color) {
         const picker = document.getElementById('boxColor');
-        if (picker) {
-            picker.value = color;
-        }
+        if (picker) picker.value = color;
     }
 
     function openPhotoModal(src) {
@@ -765,7 +1770,7 @@
         if (modal && img) {
             modal.classList.remove('active');
             modal.setAttribute('aria-hidden', 'true');
-            img.src = '';
+            img.src = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
         }
     }
 
@@ -779,7 +1784,27 @@
         }
     }
 
-    // Call Delete Entry API
+    function openReadMoreFromCard(card) {
+        const tpl = card ? card.querySelector('.entry-full-html') : null;
+        if (tpl) {
+            openReadMoreModal(tpl.innerHTML);
+        }
+    }
+
+    function toggleMoreEntries() {
+        const extra = document.getElementById('moreJournalCards');
+        const btn = document.getElementById('toggleAllEntriesBtn');
+        if (!extra) return;
+        const willShow = extra.classList.contains('hidden');
+        extra.classList.toggle('hidden', !willShow);
+        if (btn) {
+            const label = btn.querySelector('span');
+            if (label) {
+                label.textContent = willShow ? 'Show Less' : 'View All (<%= totalEntries %>)';
+            }
+        }
+    }
+
     async function deleteEntry(id) {
         if (!confirm('Are you sure you want to permanently delete this chronicle page?')) return;
         try {
@@ -800,21 +1825,96 @@
     }
 
     document.addEventListener('DOMContentLoaded', function() {
-        // Banner slider automatic rotating slideshow
-        const slides = document.querySelectorAll('.banner-slide');
-        let index = 0;
-        if (slides.length > 1) {
-            setInterval(() => {
-                slides[index].classList.remove('active');
-                slides[index].classList.add('opacity-0');
-                index = (index + 1) % slides.length;
-                slides[index].classList.add('active');
-                slides[index].classList.remove('opacity-0');
-            }, 6000);
+        // Right-rail interactive Today & Mini Calendar
+        const today = new Date();
+        let calYear = today.getFullYear();
+        let calMonth = today.getMonth();
+        const todayLabel = document.getElementById('todayDateLabel');
+        const monthLabel = document.getElementById('calMonthLabel');
+        const calGrid = document.getElementById('miniCalGrid');
+
+        if (todayLabel) {
+            todayLabel.textContent = today.toLocaleDateString('en-US', {
+                weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'
+            });
         }
 
+        function renderCalendar() {
+            if (!calGrid || !monthLabel) return;
+            const firstDay = new Date(calYear, calMonth, 1).getDay();
+            const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+            monthLabel.textContent = new Date(calYear, calMonth, 1).toLocaleDateString('en-US', {
+                month: 'short', year: 'numeric'
+            });
+            calGrid.innerHTML = '';
+
+            for (let i = 0; i < firstDay; i++) {
+                const blank = document.createElement('span');
+                blank.className = 'py-1';
+                calGrid.appendChild(blank);
+            }
+
+            for (let d = 1; d <= daysInMonth; d++) {
+                const isToday = (d === today.getDate() && calMonth === today.getMonth() && calYear === today.getFullYear());
+                const cell = document.createElement('span');
+                cell.textContent = String(d);
+                cell.className = isToday
+                    ? 'py-1 rounded-lg bg-gradient-to-br from-indigo-600 to-purple-600 text-white font-bold shadow-xs'
+                    : 'py-1 rounded-lg text-journalText hover:bg-journalSurfaceSoft transition-colors';
+                calGrid.appendChild(cell);
+            }
+        }
+
+        const prevBtn = document.getElementById('calPrevBtn');
+        const nextBtn = document.getElementById('calNextBtn');
+        if (prevBtn) prevBtn.addEventListener('click', () => {
+            calMonth -= 1;
+            if (calMonth < 0) { calMonth = 11; calYear -= 1; }
+            renderCalendar();
+        });
+        if (nextBtn) nextBtn.addEventListener('click', () => {
+            calMonth += 1;
+            if (calMonth > 11) { calMonth = 0; calYear += 1; }
+            renderCalendar();
+        });
+        renderCalendar();
+
+        // Today's Focus persistent checklist
+        const focusKey = 'neer_focus_checklist_v1';
+        const checkboxes = document.querySelectorAll('#focusChecklist input[type="checkbox"]');
+        const focusCounter = document.getElementById('focusCounter');
+
+        function syncFocusCounter() {
+            if (!focusCounter) return;
+            const checkedCount = Array.from(checkboxes).filter(c => c.checked).length;
+            focusCounter.textContent = `${checkedCount}/${checkboxes.length}`;
+        }
+
+        try {
+            const saved = JSON.parse(localStorage.getItem(focusKey) || 'null');
+            if (saved && typeof saved === 'object') {
+                checkboxes.forEach(cb => {
+                    const id = cb.dataset.focusId;
+                    if (id && typeof saved[id] === 'boolean') cb.checked = saved[id];
+                });
+            }
+        } catch (_) {}
+        syncFocusCounter();
+
+        checkboxes.forEach(cb => {
+            cb.addEventListener('change', () => {
+                const state = {};
+                checkboxes.forEach(item => {
+                    if (item.dataset.focusId) state[item.dataset.focusId] = item.checked;
+                });
+                try { localStorage.setItem(focusKey, JSON.stringify(state)); } catch (_) {}
+                syncFocusCounter();
+            });
+        });
+
         // Quill rich text editor configurations
-        const quill = new Quill('#editor', {
+        const editorEl = document.getElementById('editor');
+        const quill = editorEl ? new Quill('#editor', {
             theme: 'snow',
             modules: {
                 toolbar: [
@@ -824,9 +1924,8 @@
                     ['clean']
                 ]
             }
-        });
+        }) : null;
 
-        // Mood buttons chips synchronization
         const moodBtns = document.querySelectorAll('.mood-btn');
         const moodInput = document.getElementById('mood');
         const defaultMoodBtn = document.querySelector('.mood-btn[data-mood="Okay"]');
@@ -839,22 +1938,16 @@
                 });
                 this.classList.remove('bg-journalSurface', 'text-journalText');
                 this.classList.add('gradient-bg-primary', 'text-white', 'border-transparent');
-                moodInput.value = this.dataset.mood;
+                if (moodInput) moodInput.value = this.dataset.mood;
             });
         });
+        if (defaultMoodBtn) defaultMoodBtn.click();
 
-        if (defaultMoodBtn) {
-            defaultMoodBtn.click();
-        }
-
-        // Handle Journal Saving form submit
         const journalForm = document.getElementById('journalForm');
-        if (journalForm) {
+        if (journalForm && quill) {
             journalForm.addEventListener('submit', async function(e) {
                 e.preventDefault();
-                const contentText = quill.root.innerHTML;
-                document.getElementById('content').value = contentText;
-
+                document.getElementById('content').value = quill.root.innerHTML;
                 const formData = new FormData(journalForm);
                 const payload = {
                     title: formData.get('title'),
@@ -863,20 +1956,15 @@
                     contentColor: formData.get('contentColor'),
                     boxColor: formData.get('boxColor'),
                     mood: formData.get('mood'),
-                    tags: formData.get('tags') ? formData.get('tags').split(',').map(t => t.trim()).filter(t => t) : []
+                    tags: formData.get('tags') ? formData.get('tags').split(',').map(t => t.trim()).filter(Boolean) : []
                 };
-
                 try {
                     const res = await fetch(`${backendUrl}/api/saveJournal`, {
                         method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'CSRF-Token': csrfToken
-                        },
+                        headers: { 'Content-Type': 'application/json', 'CSRF-Token': csrfToken },
                         body: JSON.stringify(payload),
                         credentials: 'include'
                     });
-
                     const resData = await res.json();
                     if (res.ok) {
                         alert('Chronicle page saved successfully!');
@@ -886,18 +1974,16 @@
                         alert(`Failed to save journal: ${resData.error || 'Unknown error'}`);
                     }
                 } catch (error) {
-                    alert(`An error occurred. Unable to connect to server.`);
+                    alert('An error occurred. Unable to connect to server.');
                 }
             });
         }
 
-        // Handle adding a new friend form submit
         const friendForm = document.getElementById('friendForm');
         if (friendForm) {
             friendForm.addEventListener('submit', async function(e) {
                 e.preventDefault();
                 const formData = new FormData(friendForm);
-
                 try {
                     const res = await fetch(`${backendUrl}/neers-friends`, {
                         method: 'POST',
@@ -919,13 +2005,41 @@
             });
         }
 
-        // Handle comment forms submissions asynchronously
+        const impactForm = document.getElementById('impactForm');
+        if (impactForm) {
+            impactForm.addEventListener('submit', async function(e) {
+                e.preventDefault();
+                const formData = new FormData(impactForm);
+                const payload = {
+                    title: formData.get('title'),
+                    date: formData.get('date'),
+                    description: formData.get('description')
+                };
+                try {
+                    const res = await fetch(`${backendUrl}/api/life-saved`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'CSRF-Token': csrfToken },
+                        body: JSON.stringify(payload),
+                        credentials: 'include'
+                    });
+                    const resData = await res.json();
+                    if (res.ok) {
+                        closeModal('impactModal');
+                        location.reload();
+                    } else {
+                        alert(`Failed to save impact log: ${resData.error || 'Unknown error'}`);
+                    }
+                } catch (error) {
+                    alert('Unable to save impact log right now.');
+                }
+            });
+        }
+
         document.querySelectorAll('form[action^="/comment/"]').forEach(form => {
             form.addEventListener('submit', async function(e) {
                 e.preventDefault();
                 const formData = new FormData(form);
                 const url = form.getAttribute('action');
-
                 try {
                     const res = await fetch(`${backendUrl}${url}`, {
                         method: 'POST',
@@ -945,7 +2059,6 @@
             });
         });
 
-        // Close modals clicking outside bounding box
         document.querySelectorAll('.modal').forEach(modal => {
             modal.addEventListener('click', function(e) {
                 if (e.target === modal) {
@@ -956,7 +2069,6 @@
             });
         });
 
-        // Esc key closes modal overlays
         document.addEventListener('keydown', function(e) {
             if (e.key === 'Escape') {
                 document.querySelectorAll('.modal.active').forEach(modal => {
@@ -966,8 +2078,233 @@
                 closePhotoModal();
             }
         });
+
+        // Quick Focus Modal Form (Admin)
+        const quickFocusForm = document.getElementById('quickFocusForm');
+        if (quickFocusForm) {
+            quickFocusForm.addEventListener('submit', async function(e) {
+                e.preventDefault();
+                try {
+                    const res = await fetch(`${backendUrl}/api/admin/activity`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'CSRF-Token': csrfToken },
+                        body: JSON.stringify({
+                            tag: document.getElementById('quickFocusTag').value,
+                            text: document.getElementById('quickFocusText').value
+                        }),
+                        credentials: 'include'
+                    });
+                    const data = await res.json();
+                    if (res.ok) {
+                        closeModal('focusModal');
+                        location.reload();
+                    } else {
+                        alert(data.error || 'Failed to update focus.');
+                    }
+                } catch (_) {
+                    alert('Unable to update focus right now.');
+                }
+            });
+        }
+
+        // Quick Productivity Modal Form (Admin)
+        const quickProductivityForm = document.getElementById('quickProductivityForm');
+        if (quickProductivityForm) {
+            quickProductivityForm.addEventListener('submit', async function(e) {
+                e.preventDefault();
+                try {
+                    const res = await fetch(`${backendUrl}/api/admin/productivity`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'CSRF-Token': csrfToken },
+                        body: JSON.stringify({
+                            date: document.getElementById('prodDate').value,
+                            studyResearch: document.getElementById('prodStudy').value,
+                            goalsMet: document.getElementById('prodGoals').value,
+                            pendingSprintWork: document.getElementById('prodPending').value,
+                            note: document.getElementById('prodNote').value
+                        }),
+                        credentials: 'include'
+                    });
+                    const data = await res.json();
+                    if (res.ok) {
+                        closeModal('productivityModal');
+                        location.reload();
+                    } else {
+                        alert(data.error || 'Failed to save productivity entry.');
+                    }
+                } catch (_) {
+                    alert('Unable to save productivity entry right now.');
+                }
+            });
+        }
+
+        // 90-Day Productivity Timeline Interactive Chart (Real DB Records Only)
+        const rawProdLogs = <%- JSON.stringify(prodLogs.map(l => ({
+            date: l.date,
+            studyResearch: Number(l.studyResearch) || 0,
+            goalsMet: Number(l.goalsMet) || 0,
+            pendingSprintWork: Number(l.pendingSprintWork) || 0,
+            note: l.note || ''
+        }))) %>;
+
+        const prodCanvas = document.getElementById('productivityTimelineChart');
+        if (prodCanvas && Array.isArray(rawProdLogs) && rawProdLogs.length > 0 && typeof Chart !== 'undefined') {
+            let activeRange = '90';
+
+            function getFilteredLogs(range) {
+                const sorted = [...rawProdLogs].sort((a, b) => new Date(a.date) - new Date(b.date));
+                if (range === 'all') return sorted;
+                const days = Number(range) || 90;
+                const latestTs = new Date(sorted[sorted.length - 1].date).getTime();
+                const cutoff = latestTs - (days * 24 * 60 * 60 * 1000);
+                return sorted.filter(item => new Date(item.date).getTime() >= cutoff);
+            }
+
+            function getThemeChartPalette() {
+                const isDark = document.documentElement.classList.contains('dark');
+                return {
+                    text: isDark ? '#a1a7c8' : '#5a607f',
+                    grid: isDark ? 'rgba(167,139,250,0.12)' : 'rgba(17,22,51,0.06)',
+                    tooltipBg: isDark ? '#12142b' : '#ffffff',
+                    tooltipTitle: isDark ? '#f3f4fc' : '#111633',
+                    tooltipBody: isDark ? '#d1d5db' : '#334155',
+                    tooltipBorder: isDark ? 'rgba(167,139,250,0.28)' : '#e4e1f5'
+                };
+            }
+
+            function buildChartPayload(logs) {
+                return {
+                    labels: logs.map(item => new Date(item.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })),
+                    notes: logs.map(item => item.note || ''),
+                    datasets: [
+                        {
+                            label: 'Study / Research',
+                            data: logs.map(item => item.studyResearch),
+                            borderColor: '#6366f1',
+                            backgroundColor: 'rgba(99, 102, 241, 0.14)',
+                            borderWidth: 2.5,
+                            tension: 0.32,
+                            pointRadius: 4,
+                            pointHoverRadius: 6,
+                            pointStyle: 'circle',
+                            fill: false
+                        },
+                        {
+                            label: 'Goals Met',
+                            data: logs.map(item => item.goalsMet),
+                            borderColor: '#10b981',
+                            backgroundColor: 'rgba(16, 185, 129, 0.14)',
+                            borderWidth: 2.5,
+                            tension: 0.32,
+                            pointRadius: 4,
+                            pointHoverRadius: 6,
+                            pointStyle: 'rectRounded',
+                            fill: false
+                        },
+                        {
+                            label: 'Pending Sprint Work',
+                            data: logs.map(item => item.pendingSprintWork),
+                            borderColor: '#f97316',
+                            backgroundColor: 'rgba(249, 115, 22, 0.14)',
+                            borderWidth: 2.5,
+                            borderDash: [6, 4],
+                            tension: 0.32,
+                            pointRadius: 4,
+                            pointHoverRadius: 6,
+                            pointStyle: 'triangle',
+                            fill: false
+                        }
+                    ]
+                };
+            }
+
+            let palette = getThemeChartPalette();
+            let activeSlice = getFilteredLogs(activeRange);
+            let payload = buildChartPayload(activeSlice);
+
+            const prodChart = new Chart(prodCanvas.getContext('2d'), {
+                type: 'line',
+                data: { labels: payload.labels, datasets: payload.datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: 'top',
+                            labels: {
+                                color: palette.text,
+                                usePointStyle: true,
+                                boxWidth: 10,
+                                font: { size: 11, family: 'JetBrains Mono' }
+                            }
+                        },
+                        tooltip: {
+                            backgroundColor: palette.tooltipBg,
+                            titleColor: palette.tooltipTitle,
+                            bodyColor: palette.tooltipBody,
+                            borderColor: palette.tooltipBorder,
+                            borderWidth: 1,
+                            padding: 10,
+                            callbacks: {
+                                afterBody: function(items) {
+                                    if (!items || !items.length) return '';
+                                    const idx = items[0].dataIndex;
+                                    const note = activeSlice[idx] && activeSlice[idx].note ? activeSlice[idx].note : '';
+                                    return note ? ['Note: ' + note] : '';
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            ticks: { color: palette.text, maxRotation: 0, autoSkip: true, font: { size: 10, family: 'JetBrains Mono' } },
+                            grid: { color: palette.grid }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            ticks: { color: palette.text, precision: 0, font: { size: 10, family: 'JetBrains Mono' } },
+                            grid: { color: palette.grid }
+                        }
+                    }
+                }
+            });
+
+            document.querySelectorAll('.prod-range-btn').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    activeRange = this.dataset.prodRange || '90';
+                    document.querySelectorAll('.prod-range-btn').forEach(b => {
+                        b.classList.remove('bg-indigo-600', 'text-white', 'font-bold');
+                        b.classList.add('text-journalMuted');
+                    });
+                    this.classList.add('bg-indigo-600', 'text-white', 'font-bold');
+                    this.classList.remove('text-journalMuted');
+                    activeSlice = getFilteredLogs(activeRange);
+                    const nextPayload = buildChartPayload(activeSlice);
+                    prodChart.data.labels = nextPayload.labels;
+                    prodChart.data.datasets.forEach((ds, i) => {
+                        ds.data = nextPayload.datasets[i].data;
+                    });
+                    prodChart.update();
+                });
+            });
+
+            window.addEventListener('theme-changed', function() {
+                palette = getThemeChartPalette();
+                prodChart.options.plugins.legend.labels.color = palette.text;
+                prodChart.options.plugins.tooltip.backgroundColor = palette.tooltipBg;
+                prodChart.options.plugins.tooltip.titleColor = palette.tooltipTitle;
+                prodChart.options.plugins.tooltip.bodyColor = palette.tooltipBody;
+                prodChart.options.plugins.tooltip.borderColor = palette.tooltipBorder;
+                prodChart.options.scales.x.ticks.color = palette.text;
+                prodChart.options.scales.x.grid.color = palette.grid;
+                prodChart.options.scales.y.ticks.color = palette.text;
+                prodChart.options.scales.y.grid.color = palette.grid;
+                prodChart.update();
+            });
+        }
     });
     </script>
 </body>
 </html>
-

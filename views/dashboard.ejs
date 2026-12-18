@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<%- include('partials/head', { title: "My Personal Dashboard — Neer's Sanctuary" }) %>
+<body class="bg-journalBg text-journalText font-body antialiased min-h-screen flex flex-col justify-between page-fade-in">
+
+    <%- include('partials/nav') %>
+
+    <main class="max-w-7xl mx-auto px-6 py-10 flex-1 w-full space-y-8">
+
+        <!-- Verification Alert Banner -->
+        <% if (!profile.emailVerified) { %>
+            <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div class="space-y-1">
+                    <div class="font-mono font-bold text-xs text-amber-500 uppercase flex items-center gap-2">
+                        <i class="fas fa-envelope-open-text"></i> Email Verification Pending
+                    </div>
+                    <p class="text-xs font-reading text-journalText m-0">
+                        Please verify <strong><%= profile.email %></strong> before accessing free-member articles, protected chronicle pages, or premium checkout.
+                    </p>
+                </div>
+                <button type="button" onclick="resendVerification()" id="resendVerifyBtn" class="btn-primary text-xs shrink-0">
+                    Resend Verification Email
+                </button>
+            </div>
+        <% } %>
+
+        <!-- Dashboard Header -->
+        <div class="glass-panel rounded-3xl p-6 md:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-xl">
+            <div class="flex items-center gap-4">
+                <div class="w-14 h-14 rounded-2xl gradient-bg-primary text-white font-display font-extrabold text-2xl flex items-center justify-center shadow-lg">
+                    <%= (profile.displayName || profile.username || 'M')[0].toUpperCase() %>
+                </div>
+                <div>
+                    <h1 class="font-display text-2xl md:text-3xl font-extrabold text-journalText m-0"><%= profile.displayName %></h1>
+                    <p class="text-xs font-mono text-journalMuted m-0 mt-0.5">
+                        @<%= profile.username %> • <%= profile.email %>
+                    </p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+                <span class="px-3 py-1 rounded-full text-xs font-mono font-bold uppercase <%= profile.emailVerified ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20' : 'bg-amber-500/10 text-amber-500 border border-amber-500/20' %>">
+                    <i class="fas <%= profile.emailVerified ? 'fa-check-circle' : 'fa-clock' %> mr-1"></i>
+                    <%= profile.emailVerified ? 'Email Verified' : 'Unverified' %>
+                </span>
+                <span class="px-3 py-1 rounded-full text-xs font-mono font-bold uppercase bg-indigo-500/10 text-indigo-500 border border-indigo-500/20">
+                    Tier: <%= profile.membershipTier === 'premium' ? 'Premium Member' : 'Registered Member' %>
+                </span>
+                <form action="/logout" method="POST" class="inline m-0">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <button type="submit" class="btn-danger text-xs py-2 px-4">
+                        <i class="fas fa-sign-out-alt"></i> Logout
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <div id="dashToast" class="hidden rounded-2xl p-3.5 text-xs font-mono"></div>
+
+        <!-- Dashboard Grid: Sidebar Navigation + Content Panels -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <aside class="lg:col-span-3 space-y-2">
+                <button type="button" onclick="showDashSection('sec-profile', this)" class="dash-nav-btn w-full text-left px-4 py-3 rounded-xl text-xs font-mono font-bold uppercase flex items-center gap-2.5 bg-indigo-600 text-white shadow">
+                    <i class="fas fa-user"></i> My Profile
+                </button>
+                <button type="button" onclick="showDashSection('sec-photos', this)" class="dash-nav-btn w-full text-left px-4 py-3 rounded-xl text-xs font-mono font-bold uppercase flex items-center gap-2.5 bg-journalSurface border border-journalBorder text-journalText">
+                    <i class="fas fa-images"></i> My Photos (<%= myPhotos.length %>)
+                </button>
+                <button type="button" onclick="showDashSection('sec-purchases', this)" class="dash-nav-btn w-full text-left px-4 py-3 rounded-xl text-xs font-mono font-bold uppercase flex items-center gap-2.5 bg-journalSurface border border-journalBorder text-journalText">
+                    <i class="fas fa-shopping-bag"></i> My Purchased Content (<%= purchaseHistory.length %>)
+                </button>
+                <button type="button" onclick="showDashSection('sec-articles', this)" class="dash-nav-btn w-full text-left px-4 py-3 rounded-xl text-xs font-mono font-bold uppercase flex items-center gap-2.5 bg-journalSurface border border-journalBorder text-journalText">
+                    <i class="fas fa-bookmark"></i> My Saved Articles (<%= savedArticles.length %>)
+                </button>
+                <button type="button" onclick="showDashSection('sec-videos', this)" class="dash-nav-btn w-full text-left px-4 py-3 rounded-xl text-xs font-mono font-bold uppercase flex items-center gap-2.5 bg-journalSurface border border-journalBorder text-journalText">
+                    <i class="fas fa-video"></i> My Videos (<%= myVideos.length %>)
+                </button>
+                <button type="button" onclick="showDashSection('sec-membership', this)" class="dash-nav-btn w-full text-left px-4 py-3 rounded-xl text-xs font-mono font-bold uppercase flex items-center gap-2.5 bg-journalSurface border border-journalBorder text-journalText">
+                    <i class="fas fa-crown"></i> My Membership
+                </button>
+                <button type="button" onclick="showDashSection('sec-settings', this)" class="dash-nav-btn w-full text-left px-4 py-3 rounded-xl text-xs font-mono font-bold uppercase flex items-center gap-2.5 bg-journalSurface border border-journalBorder text-journalText">
+                    <i class="fas fa-sliders-h"></i> Account Settings
+                </button>
+                <button type="button" onclick="showDashSection('sec-sessions', this)" class="dash-nav-btn w-full text-left px-4 py-3 rounded-xl text-xs font-mono font-bold uppercase flex items-center gap-2.5 bg-journalSurface border border-journalBorder text-journalText">
+                    <i class="fas fa-desktop"></i> Active Sessions (<%= profile.activeSessions.length %>)
+                </button>
+            </aside>
+
+            <div class="lg:col-span-9 space-y-6">
+
+                <!-- 1. MY PROFILE -->
+                <section id="sec-profile" class="dash-section deckled-card space-y-6">
+                    <h2 class="font-display text-xl font-bold text-journalText m-0">My Profile &amp; Sanctuary Summary</h2>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div class="rounded-2xl bg-journalSurfaceSoft border border-journalBorder p-4">
+                            <div class="text-[10px] font-mono uppercase text-journalMuted">Unlocked Photos</div>
+                            <div class="text-2xl font-display font-bold text-journalText mt-1"><%= myPhotos.length %></div>
+                        </div>
+                        <div class="rounded-2xl bg-journalSurfaceSoft border border-journalBorder p-4">
+                            <div class="text-[10px] font-mono uppercase text-journalMuted">Unlocked Videos</div>
+                            <div class="text-2xl font-display font-bold text-journalText mt-1"><%= myVideos.length %></div>
+                        </div>
+                        <div class="rounded-2xl bg-journalSurfaceSoft border border-journalBorder p-4">
+                            <div class="text-[10px] font-mono uppercase text-journalMuted">Saved Articles</div>
+                            <div class="text-2xl font-display font-bold text-journalText mt-1"><%= savedArticles.length %></div>
+                        </div>
+                    </div>
+
+                    <div class="space-y-2 text-sm font-reading text-journalMuted">
+                        <p class="m-0"><strong class="text-journalText">Account Status:</strong> <%= profile.status %></p>
+                        <p class="m-0"><strong class="text-journalText">Bio:</strong> <%= profile.bio || 'No bio added yet. Customize your profile in Account Settings.' %></p>
+                        <p class="m-0"><strong class="text-journalText">Member Since:</strong> <%= profile.createdAt ? new Date(profile.createdAt).toDateString() : 'Active' %></p>
+                    </div>
+                </section>
+
+                <!-- 2. MY PHOTOS -->
+                <section id="sec-photos" class="dash-section deckled-card space-y-6 hidden">
+                    <div class="flex items-center justify-between">
+                        <h2 class="font-display text-xl font-bold text-journalText m-0">My Unlocked Photos</h2>
+                        <a href="/#gallery" class="text-xs font-mono text-journalAccent hover:underline">Browse Gallery &rarr;</a>
+                    </div>
+                    <% if (myPhotos.length > 0) { %>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                            <% myPhotos.forEach(photo => { %>
+                                <div class="rounded-2xl bg-journalSurfaceSoft border border-journalBorder overflow-hidden">
+                                    <div class="h-48 bg-slate-950">
+                                        <img src="/media/content/<%= photo._id %>" alt="<%= photo.title %>" class="w-full h-full object-cover">
+                                    </div>
+                                    <div class="p-4 flex items-center justify-between gap-2">
+                                        <div>
+                                            <h3 class="font-display text-base font-bold text-journalText m-0"><%= photo.title %></h3>
+                                            <span class="text-[10px] font-mono text-emerald-500 uppercase">Unlocked</span>
+                                        </div>
+                                        <a href="/content/<%= photo._id %>" class="btn-primary text-xs py-1.5 px-3">View Full</a>
+                                    </div>
+                                </div>
+                            <% }) %>
+                        </div>
+                    <% } else { %>
+                        <p class="text-sm font-reading text-journalMuted">You haven't unlocked any premium photos yet. Visit the <a href="/#gallery" class="text-journalAccent hover:underline">Gallery</a> to explore.</p>
+                    <% } %>
+                </section>
+
+                <!-- 3. MY PURCHASED CONTENT & HISTORY -->
+                <section id="sec-purchases" class="dash-section deckled-card space-y-6 hidden">
+                    <h2 class="font-display text-xl font-bold text-journalText m-0">My Purchased Content &amp; Transactions</h2>
+
+                    <% if (unlockedContent.length > 0) { %>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <% unlockedContent.forEach(item => { %>
+                                <a href="/content/<%= item._id %>" class="rounded-2xl bg-journalSurfaceSoft border border-journalBorder p-4 hover:border-indigo-500 transition-colors flex items-center justify-between gap-3">
+                                    <div>
+                                        <span class="text-[10px] font-mono uppercase text-indigo-500"><%= item.contentType %></span>
+                                        <h3 class="font-display text-sm font-bold text-journalText m-0"><%= item.title %></h3>
+                                    </div>
+                                    <span class="text-xs font-mono text-emerald-500 font-bold">Open &rarr;</span>
+                                </a>
+                            <% }) %>
+                        </div>
+                    <% } %>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs font-mono border-collapse">
+                            <thead>
+                                <tr class="border-b border-journalBorder text-journalMuted uppercase">
+                                    <th class="p-3">Content</th>
+                                    <th class="p-3">Amount</th>
+                                    <th class="p-3">Mode</th>
+                                    <th class="p-3">Reference</th>
+                                    <th class="p-3">Status</th>
+                                    <th class="p-3">Date</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% if (purchaseHistory.length > 0) { %>
+                                    <% purchaseHistory.forEach(p => { %>
+                                        <tr class="border-b border-journalBorder/40">
+                                            <td class="p-3 font-bold text-journalText"><%= p.contentTitle %></td>
+                                            <td class="p-3">₹<%= p.amount %> <%= p.currency %></td>
+                                            <td class="p-3">
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold <%= p.isDemo ? 'bg-amber-500/15 text-amber-500' : 'bg-emerald-500/15 text-emerald-500' %>">
+                                                    <%= p.isDemo ? 'DEMO' : 'LIVE' %>
+                                                </span>
+                                            </td>
+                                            <td class="p-3 text-journalMuted"><%= p.transactionReference %></td>
+                                            <td class="p-3">
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] uppercase font-bold <%= p.paymentStatus === 'succeeded' ? 'bg-emerald-500/10 text-emerald-500' : 'bg-red-500/10 text-red-500' %>">
+                                                    <%= p.paymentStatus %>
+                                                </span>
+                                            </td>
+                                            <td class="p-3 text-journalMuted"><%= p.purchasedAt ? new Date(p.purchasedAt).toLocaleDateString('en-IN') : '' %></td>
+                                        </tr>
+                                    <% }) %>
+                                <% } else { %>
+                                    <tr><td colspan="6" class="p-4 text-center text-journalMuted italic">No transactions recorded yet.</td></tr>
+                                <% } %>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <!-- 4. MY SAVED ARTICLES & FREE MEMBER READING ROOM -->
+                <section id="sec-articles" class="dash-section deckled-card space-y-6 hidden">
+                    <h2 class="font-display text-xl font-bold text-journalText m-0">My Saved Articles &amp; Member Library</h2>
+                    <% if (savedArticles.length > 0) { %>
+                        <div class="space-y-3">
+                            <% savedArticles.forEach(art => { %>
+                                <div class="rounded-2xl bg-journalSurfaceSoft border border-journalBorder p-4 flex items-center justify-between gap-4">
+                                    <div>
+                                        <span class="text-[10px] font-mono uppercase text-journalAccent"><%= art.category %></span>
+                                        <h3 class="font-display text-base font-bold text-journalText m-0"><%= art.title %></h3>
+                                    </div>
+                                    <a href="/content/<%= art._id %>" class="btn-primary text-xs py-1.5 px-4">Read</a>
+                                </div>
+                            <% }) %>
+                        </div>
+                    <% } else { %>
+                        <p class="text-sm font-reading text-journalMuted">No saved articles yet. Open any essay and click "Save Article" to bookmark it here.</p>
+                    <% } %>
+
+                    <% if (memberReadable.length > 0) { %>
+                        <div class="pt-4 border-t border-journalBorder space-y-3">
+                            <h3 class="font-display text-base font-bold text-journalText m-0">Free-Member Dispatches Included with Your Account</h3>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <% memberReadable.forEach(art => { %>
+                                    <a href="/content/<%= art._id %>" class="rounded-2xl bg-journalSurfaceSoft border border-journalBorder p-4 hover:border-indigo-500 transition-colors block space-y-1">
+                                        <span class="text-[10px] font-mono text-indigo-500 uppercase"><%= art.category %></span>
+                                        <div class="font-display font-bold text-sm text-journalText"><%= art.title %></div>
+                                    </a>
+                                <% }) %>
+                            </div>
+                        </div>
+                    <% } %>
+                </section>
+
+                <!-- 5. MY VIDEOS -->
+                <section id="sec-videos" class="dash-section deckled-card space-y-6 hidden">
+                    <h2 class="font-display text-xl font-bold text-journalText m-0">My Unlocked Videos</h2>
+                    <% if (myVideos.length > 0) { %>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                            <% myVideos.forEach(vid => { %>
+                                <div class="rounded-2xl bg-journalSurfaceSoft border border-journalBorder p-4 space-y-3">
+                                    <h3 class="font-display text-base font-bold text-journalText m-0"><%= vid.title %></h3>
+                                    <p class="text-xs font-reading text-journalMuted m-0"><%= vid.description %></p>
+                                    <a href="/content/<%= vid._id %>" class="btn-primary text-xs py-2 px-4">
+                                        <i class="fas fa-play"></i> Stream Video
+                                    </a>
+                                </div>
+                            <% }) %>
+                        </div>
+                    <% } else { %>
+                        <p class="text-sm font-reading text-journalMuted">You haven't unlocked any studio videos yet. Explore <a href="/#videos" class="text-journalAccent hover:underline">Video Previews</a>.</p>
+                    <% } %>
+                </section>
+
+                <!-- 6. MY MEMBERSHIP -->
+                <section id="sec-membership" class="dash-section deckled-card space-y-6 hidden">
+                    <h2 class="font-display text-xl font-bold text-journalText m-0">My Membership</h2>
+                    <div class="rounded-2xl bg-journalSurfaceSoft border border-journalBorder p-6 space-y-3">
+                        <div class="text-xs font-mono uppercase text-journalAccent font-bold">
+                            Current Access Level: <%= profile.membershipTier === 'premium' ? 'Premium Member' : (profile.emailVerified ? 'Verified Registered Member' : 'Unverified Account') %>
+                        </div>
+                        <p class="text-sm font-reading text-journalMuted m-0">
+                            <% if (profile.membershipTier === 'premium') { %>
+                                Your account has active Premium Member benefits in addition to your individual unlocked content.
+                            <% } else if (profile.emailVerified) { %>
+                                Your verified Registered Member account grants access to all free-member essays and dispatches. Individual premium photographs and videos unlock permanently in your library upon purchase.
+                            <% } else { %>
+                                Please verify your email address to activate your Registered Member benefits.
+                            <% } %>
+                        </p>
+                    </div>
+                </section>
+
+                <!-- 7. ACCOUNT SETTINGS -->
+                <section id="sec-settings" class="dash-section deckled-card space-y-6 hidden">
+                    <h2 class="font-display text-xl font-bold text-journalText m-0">Account Settings</h2>
+                    <form id="profileSettingsForm" class="space-y-4">
+                        <div class="space-y-1.5">
+                            <label class="text-xs font-mono font-bold uppercase text-journalText">Display Name</label>
+                            <input type="text" id="settingDisplayName" value="<%= profile.displayName %>" maxlength="80"
+                                   class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 text-journalText">
+                        </div>
+                        <div class="space-y-1.5">
+                            <label class="text-xs font-mono font-bold uppercase text-journalText">Short Bio</label>
+                            <textarea id="settingBio" maxlength="500" rows="3"
+                                      class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 text-journalText"><%= profile.bio %></textarea>
+                        </div>
+                        <button type="submit" class="btn-primary text-xs">Save Profile Settings</button>
+                    </form>
+
+                    <hr class="border-journalBorder">
+
+                    <form id="changePasswordForm" class="space-y-4">
+                        <h3 class="font-display text-base font-bold text-journalText m-0">Change Password</h3>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <input type="password" id="currentPassword" placeholder="Current Password" required
+                                   class="text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 text-journalText">
+                            <input type="password" id="newPassword" placeholder="New Password (8+ chars)" required
+                                   class="text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 text-journalText">
+                            <input type="password" id="confirmNewPassword" placeholder="Confirm New Password" required
+                                   class="text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 text-journalText">
+                        </div>
+                        <button type="submit" class="btn-secondary text-xs">Update Password</button>
+                    </form>
+                </section>
+
+                <!-- 8. ACTIVE SESSIONS -->
+                <section id="sec-sessions" class="dash-section deckled-card space-y-6 hidden">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <h2 class="font-display text-xl font-bold text-journalText m-0">Active Sessions</h2>
+                        <button type="button" onclick="terminateOtherSessions()" class="btn-danger text-xs py-1.5 px-3.5">
+                            Terminate All Other Sessions
+                        </button>
+                    </div>
+                    <div class="space-y-3">
+                        <% if (profile.activeSessions && profile.activeSessions.length > 0) { %>
+                            <% profile.activeSessions.forEach(s => { %>
+                                <div class="rounded-2xl bg-journalSurfaceSoft border border-journalBorder p-4 flex items-center justify-between gap-3">
+                                    <div>
+                                        <div class="text-sm font-bold text-journalText">
+                                            <%= s.browser || 'Browser' %> on <%= s.os || 'Device' %>
+                                            <% if (s.sessionId === currentSessionId) { %>
+                                                <span class="ml-2 text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500">Current</span>
+                                            <% } %>
+                                        </div>
+                                        <div class="text-xs font-mono text-journalMuted">IP: <%= s.ip %> • Login: <%= s.loginTime ? new Date(s.loginTime).toLocaleString() : '' %></div>
+                                    </div>
+                                    <button type="button" onclick="terminateOneSession('<%= s.sessionId %>')" class="text-xs font-mono text-red-500 hover:underline">
+                                        Revoke
+                                    </button>
+                                </div>
+                            <% }) %>
+                        <% } else { %>
+                            <p class="text-xs font-mono text-journalMuted">No active session metadata recorded.</p>
+                        <% } %>
+                    </div>
+                </section>
+
+            </div>
+        </div>
+    </main>
+
+    <%- include('partials/footer') %>
+
+    <script>
+        const csrfToken = '<%= csrfToken %>';
+
+        function showDashNotice(msg, isErr = false) {
+            const box = document.getElementById('dashToast');
+            box.className = isErr
+                ? 'rounded-2xl p-3.5 text-xs font-mono bg-red-500/10 text-red-500 border border-red-500/30'
+                : 'rounded-2xl p-3.5 text-xs font-mono bg-emerald-500/10 text-emerald-500 border border-emerald-500/30';
+            box.textContent = msg;
+            box.classList.remove('hidden');
+        }
+
+        function showDashSection(sectionId, btn) {
+            document.querySelectorAll('.dash-section').forEach(s => s.classList.add('hidden'));
+            document.getElementById(sectionId).classList.remove('hidden');
+            document.querySelectorAll('.dash-nav-btn').forEach(b => {
+                b.classList.remove('bg-indigo-600', 'text-white', 'shadow');
+                b.classList.add('bg-journalSurface', 'border', 'border-journalBorder', 'text-journalText');
+            });
+            btn.classList.remove('bg-journalSurface', 'border', 'border-journalBorder', 'text-journalText');
+            btn.classList.add('bg-indigo-600', 'text-white', 'shadow');
+        }
+
+        async function resendVerification() {
+            try {
+                const res = await fetch('/resend-verification', {
+                    method: 'POST',
+                    headers: { 'CSRF-Token': csrfToken }
+                });
+                const data = await res.json();
+                showDashNotice(data.message || data.error, !res.ok);
+            } catch {
+                showDashNotice('Failed to resend verification email.', true);
+            }
+        }
+
+        document.getElementById('profileSettingsForm')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const res = await fetch('/api/account/profile', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'CSRF-Token': csrfToken },
+                body: JSON.stringify({
+                    displayName: document.getElementById('settingDisplayName').value,
+                    bio: document.getElementById('settingBio').value
+                })
+            });
+            const data = await res.json();
+            showDashNotice(data.success || data.error, !res.ok);
+        });
+
+        document.getElementById('changePasswordForm')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const res = await fetch('/api/account/change-password', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'CSRF-Token': csrfToken },
+                body: JSON.stringify({
+                    currentPassword: document.getElementById('currentPassword').value,
+                    newPassword: document.getElementById('newPassword').value,
+                    confirmPassword: document.getElementById('confirmNewPassword').value
+                })
+            });
+            const data = await res.json();
+            showDashNotice(data.success || data.error, !res.ok);
+            if (res.ok) e.target.reset();
+        });
+
+        async function terminateOneSession(sessionId) {
+            const res = await fetch(`/api/account/sessions/${encodeURIComponent(sessionId)}`, {
+                method: 'DELETE',
+                headers: { 'CSRF-Token': csrfToken }
+            });
+            if (res.ok) location.reload();
+        }
+
+        async function terminateOtherSessions() {
+            const res = await fetch('/api/account/sessions', {
+                method: 'DELETE',
+                headers: { 'CSRF-Token': csrfToken }
+            });
+            if (res.ok) location.reload();
+        }
+    </script>
+</body>
+</html>

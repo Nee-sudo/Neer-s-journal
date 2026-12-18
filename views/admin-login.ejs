@@ -3,6 +3,8 @@
 <%- include('partials/head', { title: "Admin Portal Login - Neer's Journal" }) %>
 <body class="bg-slate-950 text-slate-100 font-body antialiased selection:bg-rose-500/30 selection:text-white page-fade-in min-h-screen flex flex-col justify-between">
 
+    <%- include('partials/nav', { navMode: 'minimal' }) %>
+
     <main class="max-w-md mx-auto px-6 py-16 flex-1 w-full flex items-center justify-center">
         
         <div class="w-full space-y-6">
@@ -74,6 +76,8 @@
         </div>
 
     </main>
+
+    <%- include('partials/footer') %>
 
     <script>
     function toggleAdminPassword() {

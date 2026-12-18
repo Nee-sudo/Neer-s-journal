@@ -1,6 +1,17 @@
 const nodemailer = require('nodemailer');
 
-const ADMIN_NOTIFICATION_EMAIL = 'vs0158213@gmail.com';
+const ADMIN_NOTIFICATION_EMAIL = process.env.ADMIN_NOTIFICATION_EMAIL || 'vs0158213@gmail.com';
+
+// Captured test emails (used strictly in NODE_ENV === 'test')
+const testEmailOutbox = [];
+
+function getTestEmails() {
+    return testEmailOutbox;
+}
+
+function clearTestEmails() {
+    testEmailOutbox.length = 0;
+}
 
 // Configure transporter dynamically
 function getTransporter() {
@@ -8,7 +19,11 @@ function getTransporter() {
     if (process.env.NODE_ENV === 'test') {
         return {
             transporter: {
-                sendMail: async (mailOptions) => ({ messageId: 'test-mock-' + Date.now() })
+                sendMail: async (mailOptions) => {
+                    const entry = { ...mailOptions, messageId: 'test-mock-' + Date.now(), sentAt: new Date() };
+                    testEmailOutbox.push(entry);
+                    return { messageId: entry.messageId };
+                }
             },
             senderEmail: ADMIN_NOTIFICATION_EMAIL
         };
@@ -334,10 +349,104 @@ async function sendRejectionEmail(data) {
     }
 }
 
+// 5. Send Email Verification Link
+async function sendVerificationEmail({ to, name, verificationUrl }) {
+    const { transporter, senderEmail } = getTransporter();
+    const safeName = String(name || 'Member').replace(/[<>]/g, '');
+    const html = `
+    <!DOCTYPE html>
+    <html>
+    <head><meta charset="utf-8"></head>
+    <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#0d1117; color:#c9d1d9; padding:20px;">
+        <div style="background:#161b22; border:1px solid #30363d; border-radius:12px; max-width:600px; margin:0 auto; padding:28px;">
+            <h1 style="color:#f0f6fc; font-size:20px; margin-top:0;">Verify Your Email — Neer's Journal</h1>
+            <p>Hello <strong>${safeName}</strong>,</p>
+            <p>Thank you for creating an account at Neer's Private Digital Sanctuary. Please verify your email address before accessing member-only articles, galleries, or purchases.</p>
+            <p style="margin:24px 0;">
+                <a href="${verificationUrl}" style="background:#6366f1; color:#ffffff; text-decoration:none; padding:12px 22px; border-radius:8px; font-weight:600; display:inline-block;">Verify Email Address</a>
+            </p>
+            <p style="font-size:12px; color:#8b949e;">Or open this link directly: ${verificationUrl}</p>
+            <p style="font-size:12px; color:#8b949e;">This verification link expires in 24 hours.</p>
+        </div>
+    </body>
+    </html>`;
+
+    try {
+        await transporter.sendMail({
+            from: `"Neer's Sanctuary" <${senderEmail}>`,
+            to,
+            subject: "Verify your email — Neer's Journal",
+            html,
+            text: `Hello ${safeName}, verify your email by visiting: ${verificationUrl}`
+        });
+    } catch (err) {
+        handleEmailError('sending verification email', err);
+    }
+}
+
+// 6. Send Password Reset Email
+async function sendPasswordResetEmail({ to, name, resetUrl }) {
+    const { transporter, senderEmail } = getTransporter();
+    const safeName = String(name || 'Member').replace(/[<>]/g, '');
+    const html = `
+    <!DOCTYPE html>
+    <html>
+    <head><meta charset="utf-8"></head>
+    <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#0d1117; color:#c9d1d9; padding:20px;">
+        <div style="background:#161b22; border:1px solid #30363d; border-radius:12px; max-width:600px; margin:0 auto; padding:28px;">
+            <h1 style="color:#f0f6fc; font-size:20px; margin-top:0;">Password Reset Request</h1>
+            <p>Hello <strong>${safeName}</strong>,</p>
+            <p>We received a request to reset your password for Neer's Journal. Use the link below within 1 hour:</p>
+            <p style="margin:24px 0;">
+                <a href="${resetUrl}" style="background:#6366f1; color:#ffffff; text-decoration:none; padding:12px 22px; border-radius:8px; font-weight:600; display:inline-block;">Reset Password</a>
+            </p>
+            <p style="font-size:12px; color:#8b949e;">Link: ${resetUrl}</p>
+        </div>
+    </body>
+    </html>`;
+
+    try {
+        await transporter.sendMail({
+            from: `"Neer's Sanctuary" <${senderEmail}>`,
+            to,
+            subject: "Password Reset — Neer's Journal",
+            html,
+            text: `Hello ${safeName}, reset your password at: ${resetUrl}`
+        });
+    } catch (err) {
+        handleEmailError('sending password reset email', err);
+    }
+}
+
+// 7. Send Purchase Confirmation Email
+async function sendPurchaseConfirmationEmail({ to, name, contentTitle, amount, currency, transactionReference, isDemo }) {
+    const { transporter, senderEmail } = getTransporter();
+    const safeName = String(name || 'Member').replace(/[<>]/g, '');
+    const safeTitle = String(contentTitle || 'Premium Content').replace(/[<>]/g, '');
+    const demoLabel = isDemo ? '[DEMO MODE — SIMULATED] ' : '';
+
+    try {
+        await transporter.sendMail({
+            from: `"Neer's Sanctuary" <${senderEmail}>`,
+            to,
+            subject: `${demoLabel}Content Unlocked: ${safeTitle}`,
+            html: `<p>Hello ${safeName},</p><p>${demoLabel}Your access to <strong>${safeTitle}</strong> (${currency} ${amount}) is active. Reference: <code>${transactionReference}</code></p>`,
+            text: `Hello ${safeName}, ${demoLabel}your access to ${safeTitle} (${currency} ${amount}) is active. Reference: ${transactionReference}`
+        });
+    } catch (err) {
+        handleEmailError('sending purchase confirmation email', err);
+    }
+}
+
 module.exports = {
     ADMIN_NOTIFICATION_EMAIL,
+    getTestEmails,
+    clearTestEmails,
     sendNewAccessRequestNotification,
     sendInvitationConfirmation,
     sendApprovalEmail,
-    sendRejectionEmail
+    sendRejectionEmail,
+    sendVerificationEmail,
+    sendPasswordResetEmail,
+    sendPurchaseConfirmationEmail
 };

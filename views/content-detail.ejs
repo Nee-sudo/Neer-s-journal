@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<%- include('partials/head', { title: item.title + " — Neer's Sanctuary" }) %>
+<body class="bg-journalBg text-journalText font-body antialiased min-h-screen flex flex-col justify-between page-fade-in">
+
+    <%- include('partials/nav') %>
+
+    <main class="max-w-4xl mx-auto px-6 py-12 flex-1 w-full space-y-8">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+            <a href="/" class="text-xs font-mono text-journalMuted hover:text-journalAccent transition-colors flex items-center gap-1.5">
+                <i class="fas fa-arrow-left"></i> Back to Sanctuary
+            </a>
+            <div class="flex items-center gap-2">
+                <span class="px-3 py-1 rounded-full bg-journalSurface border border-journalBorder text-[11px] font-mono uppercase text-journalMuted">
+                    <%= item.category %>
+                </span>
+                <span class="px-3 py-1 rounded-full text-[11px] font-mono font-bold uppercase <%= item.accessLevel === 'public' ? 'bg-emerald-500/10 text-emerald-500' : (item.accessLevel === 'registered' ? 'bg-indigo-500/10 text-indigo-500' : 'bg-purple-500/10 text-purple-500') %>">
+                    <%= item.accessLevel === 'premium' ? ('Premium • ₹' + item.price) : item.accessLevel %>
+                </span>
+            </div>
+        </div>
+
+        <article class="deckled-card space-y-6 p-6 md:p-10 shadow-2xl">
+            <header class="space-y-3 border-b border-journalBorder pb-6">
+                <div class="flex flex-wrap items-center justify-between gap-4">
+                    <h1 class="font-display text-3xl md:text-4xl font-extrabold text-journalText m-0"><%= item.title %></h1>
+                    <% if (access.allowed && typeof currentUser !== 'undefined' && currentUser && ['blog', 'story', 'update', 'journal'].includes(item.contentType)) { %>
+                        <button id="saveArticleBtn" type="button" onclick="toggleSaveArticle('<%= item._id %>')"
+                                class="btn-secondary text-xs <%= item.isSaved ? 'border-indigo-500 text-indigo-500' : '' %>">
+                            <i class="fas <%= item.isSaved ? 'fa-bookmark' : 'fa-bookmark' %>"></i>
+                            <span id="saveArticleText"><%= item.isSaved ? 'Saved in Dashboard' : 'Save Article' %></span>
+                        </button>
+                    <% } %>
+                </div>
+                <p class="text-base font-reading text-journalMuted leading-relaxed m-0"><%= item.description %></p>
+            </header>
+
+            <% if (access.allowed) { %>
+                <% if (item.contentType === 'photo' && signedMediaUrl) { %>
+                    <div class="rounded-2xl overflow-hidden border border-journalBorder bg-slate-950 shadow-xl">
+                        <img src="<%= signedMediaUrl %>" alt="<%= item.title %>" class="w-full max-h-[75vh] object-contain mx-auto">
+                    </div>
+                <% } else if (item.contentType === 'video' && signedMediaUrl) { %>
+                    <div class="rounded-2xl overflow-hidden border border-journalBorder bg-black shadow-xl">
+                        <video controls controlsList="nodownload" preload="metadata" class="w-full max-h-[70vh]" poster="<%= item.previewUrl %>">
+                            <source src="<%= signedMediaUrl %>" type="<%= item.mediaMimeType || 'video/mp4' %>">
+                            Your browser does not support HTML5 video playback.
+                        </video>
+                    </div>
+                <% } %>
+
+                <% if (item.body) { %>
+                    <div class="prose max-w-none font-reading text-base text-journalText leading-relaxed space-y-4">
+                        <%- item.body %>
+                    </div>
+                <% } %>
+            <% } else { %>
+                <!-- Locked / Unauthorized View: Shows safe blurred preview only -->
+                <div class="space-y-6">
+                    <% if (item.contentType === 'photo' || item.contentType === 'video') { %>
+                        <div class="relative h-72 rounded-2xl overflow-hidden border border-journalBorder bg-slate-950">
+                            <img src="<%= item.previewUrl %>" alt="<%= item.title %> blurred preview" class="w-full h-full object-cover blur-xl scale-110">
+                            <div class="absolute inset-0 bg-black/50 flex flex-col items-center justify-center text-white space-y-2 p-6 text-center">
+                                <i class="fas fa-lock text-3xl text-indigo-300"></i>
+                                <span class="text-sm font-mono uppercase tracking-wider">Content Locked</span>
+                            </div>
+                        </div>
+                    <% } %>
+
+                    <div class="rounded-2xl bg-journalSurfaceSoft border border-journalBorder p-6 space-y-4 text-center">
+                        <h2 class="font-display text-xl font-bold text-journalText m-0">Access Restricted</h2>
+                        <p class="text-sm font-reading text-journalMuted max-w-lg mx-auto m-0"><%= access.reason %></p>
+                        <div class="flex flex-wrap justify-center gap-3 pt-2">
+                            <% if (access.status === 401) { %>
+                                <a href="/login?returnTo=<%= encodeURIComponent('/content/' + item._id) %>" class="btn-primary">Sign In</a>
+                                <a href="/signup?returnTo=<%= encodeURIComponent('/content/' + item._id) %>" class="btn-secondary">Create Account</a>
+                            <% } else if (access.needsVerification) { %>
+                                <a href="/dashboard?verifyRequired=1" class="btn-primary">Verify Email in Dashboard</a>
+                            <% } else if (access.requiresPurchase) { %>
+                                <a href="/checkout/<%= item._id %>" class="btn-primary">
+                                    <i class="fas fa-lock-open"></i> Proceed to Checkout — ₹<%= item.price %>
+                                </a>
+                            <% } %>
+                        </div>
+                    </div>
+                </div>
+            <% } %>
+        </article>
+    </main>
+
+    <%- include('partials/footer') %>
+
+    <script>
+        let isSaved = <%= item.isSaved ? 'true' : 'false' %>;
+        const csrfToken = '<%= csrfToken %>';
+
+        async function toggleSaveArticle(contentId) {
+            const btn = document.getElementById('saveArticleBtn');
+            const label = document.getElementById('saveArticleText');
+            try {
+                const res = await fetch(`/api/content/${contentId}/save`, {
+                    method: isSaved ? 'DELETE' : 'POST',
+                    headers: { 'CSRF-Token': csrfToken }
+                });
+                const data = await res.json();
+                if (res.ok) {
+                    isSaved = data.saved;
+                    label.textContent = isSaved ? 'Saved in Dashboard' : 'Save Article';
+                    btn.classList.toggle('border-indigo-500', isSaved);
+                    btn.classList.toggle('text-indigo-500', isSaved);
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        }
+    </script>
+</body>
+</html>

@@ -45,10 +45,12 @@
     <link rel="stylesheet" href="/css/tailwind-compiled.css">
     <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
     
-    <!-- Inline Early Theme Initialization to Prevent Flash of Unstyled Content -->
+    <!-- Inline Early Theme Initialization (Respects System Preference on First Visit) -->
     <script>
       (function() {
-        const savedTheme = localStorage.getItem('theme') || 'light';
+        var stored = localStorage.getItem('theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var savedTheme = stored ? stored : (prefersDark ? 'dark' : 'light');
         if (savedTheme === 'dark') {
           document.documentElement.setAttribute('data-theme', 'dark');
           document.documentElement.classList.add('dark');

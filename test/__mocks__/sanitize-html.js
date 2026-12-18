@@ -1,1 +1,1 @@
-module.exports = jest.fn((html) => html);
+module.exports = (html) => String(html || '');

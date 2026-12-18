@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<%- include('partials/head', { title: "Email Verification — Neer's Sanctuary" }) %>
+<body class="bg-journalBg text-journalText font-body antialiased min-h-screen flex flex-col justify-between page-fade-in">
+
+    <%- include('partials/nav') %>
+
+    <main class="flex-1 flex items-center justify-center px-6 py-16">
+        <div class="glass-panel max-w-lg w-full rounded-3xl p-8 text-center space-y-6 shadow-2xl">
+            <div class="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center text-2xl <%= success ? 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30' : 'bg-red-500/15 text-red-500 border border-red-500/30' %>">
+                <i class="fas <%= success ? 'fa-check-circle' : 'fa-exclamation-triangle' %>"></i>
+            </div>
+
+            <div class="space-y-2">
+                <span class="text-[11px] font-mono uppercase tracking-widest <%= success ? 'text-emerald-500' : 'text-red-500' %>">
+                    <%= success ? 'Verification Complete' : 'Verification Failed' %>
+                </span>
+                <h1 class="font-display text-2xl font-extrabold text-journalText m-0">
+                    <%= success ? 'Your Email Is Verified' : 'Unable to Verify Email' %>
+                </h1>
+                <p class="text-sm font-reading text-journalMuted leading-relaxed"><%= message %></p>
+            </div>
+
+            <div class="flex flex-wrap justify-center gap-3 pt-2">
+                <% if (typeof currentUser !== 'undefined' && currentUser) { %>
+                    <a href="/dashboard" class="btn-primary">Go to My Dashboard</a>
+                    <a href="/home" class="btn-secondary">Enter Chronicle</a>
+                <% } else { %>
+                    <a href="/login?verified=1" class="btn-primary">Sign In Now</a>
+                    <a href="/" class="btn-secondary">Return Home</a>
+                <% } %>
+            </div>
+        </div>
+    </main>
+
+    <%- include('partials/footer') %>
+</body>
+</html>

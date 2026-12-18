@@ -9,6 +9,21 @@
     <script>
         window.currentUser = <%- JSON.stringify(currentUser) %>;
         window.allPermissions = <%- JSON.stringify(allPermissions) %>;
+        window.csrfToken = '<%= csrfToken %>';
+        (function() {
+            const origFetch = window.fetch.bind(window);
+            window.fetch = function(url, options = {}) {
+                const method = (options.method || 'GET').toUpperCase();
+                if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+                    const headers = new Headers(options.headers || {});
+                    if (!headers.has('CSRF-Token')) {
+                        headers.set('CSRF-Token', window.csrfToken);
+                    }
+                    options = { ...options, headers };
+                }
+                return origFetch(url, options);
+            };
+        })();
     </script>
 
     <style>
@@ -169,6 +184,12 @@
             <button class="nav-tab-btn active" onclick="switchTab('editorialTab')" id="btn-editorialTab">
                 <i class="fas fa-pen-fancy"></i> Editorial Modules
             </button>
+            <button class="nav-tab-btn" onclick="switchTab('contentTab')" id="btn-contentTab">
+                <i class="fas fa-photo-video"></i> Premium Content
+            </button>
+            <button class="nav-tab-btn" onclick="switchTab('purchasesTab')" id="btn-purchasesTab">
+                <i class="fas fa-receipt"></i> Purchases &amp; Revenue
+            </button>
             <button class="nav-tab-btn" onclick="switchTab('usersTab')" id="btn-usersTab">
                 <i class="fas fa-users-cog"></i> Users & Approvals
             </button>
@@ -240,10 +261,10 @@
             </section>
 
             <!-- Deadlines & Study Focus -->
-            <section class="glass-panel rounded-3xl p-6 md:p-8 space-y-6 shadow-xl">
+            <section class="glass-panel rounded-3xl p-6 md:p-8 space-y-6 shadow-xl" id="studySection">
                 <div class="border-b border-journalBorder pb-4">
                     <h2 class="font-display text-2xl font-bold flex items-center gap-3 text-journalText m-0">
-                        <i class="fas fa-calendar-alt text-indigo-500"></i> Study Focus & Milestones
+                        <i class="fas fa-calendar-alt text-indigo-500"></i> Study Focus &amp; Milestones
                     </h2>
                     <p class="text-[10px] font-mono text-journalMuted uppercase tracking-wider mt-1">SYNC DAILY CURRICULUMS AND ACADEMIC MILESTONES</p>
                 </div>
@@ -270,7 +291,7 @@
                     <!-- Deadlines Form -->
                     <div class="space-y-4 bg-journalSurfaceSoft p-5 rounded-2xl border border-journalBorder shadow-inner">
                         <h3 class="font-display text-lg font-bold text-journalText flex items-center gap-2 m-0">
-                            <i class="fas fa-hourglass-half text-purple-500"></i> Upcoming Deadlines
+                            <i class="fas fa-hourglass-half text-purple-500"></i> Upcoming Milestones
                         </h3>
                         <form id="deadlineForm" class="space-y-4">
                             <div id="deadlineContainer" class="space-y-3"></div>
@@ -279,7 +300,7 @@
                                     + Add Milestone Node
                                 </button>
                                 <button type="submit" class="btn-primary py-2 px-4 rounded-xl text-[10px] font-mono uppercase font-semibold">
-                                    Save Deadlines
+                                    Save Milestones
                                 </button>
                             </div>
                         </form>
@@ -287,23 +308,110 @@
                 </div>
             </section>
 
+            <!-- Languages I Speak Section -->
+            <section class="glass-panel rounded-3xl p-6 md:p-8 space-y-6 shadow-xl" id="languagesSection">
+                <div class="border-b border-journalBorder pb-4 flex flex-col md:flex-row md:items-center justify-between gap-2">
+                    <div>
+                        <h2 class="font-display text-2xl font-bold flex items-center gap-3 text-journalText m-0">
+                            <i class="fas fa-globe-americas text-indigo-500"></i> Languages I Speak
+                        </h2>
+                        <p class="text-[10px] font-mono text-journalMuted uppercase tracking-wider mt-1">MANAGE LANGUAGE PROFICIENCY AND LEARNING STATUS</p>
+                    </div>
+                    <span class="text-xs font-mono bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 px-3 py-1 rounded-full border border-indigo-500/20">Languages</span>
+                </div>
+
+                <form id="languagesForm" class="space-y-4">
+                    <div id="languagesContainer" class="space-y-4"></div>
+                    <div class="flex flex-col md:flex-row gap-4 pt-4 edit-control">
+                        <button type="button" onclick="addLanguage()" class="bg-journalSurface border border-journalBorder hover:border-indigo-500 hover:text-indigo-500 text-journalText py-2.5 px-5 rounded-xl text-xs font-mono uppercase tracking-wider font-semibold transition-all flex items-center justify-center gap-2">
+                            <i class="fas fa-plus"></i> Add Language
+                        </button>
+                        <button type="submit" class="flex-1 btn-primary py-2.5 px-6 rounded-xl text-xs font-mono uppercase tracking-wider font-semibold shadow-md">
+                            Save Languages
+                        </button>
+                    </div>
+                </form>
+            </section>
+
+            <!-- 90-Day Productivity Timeline Logs -->
+            <section class="glass-panel rounded-3xl p-6 md:p-8 space-y-6 shadow-xl" id="productivitySection">
+                <div class="border-b border-journalBorder pb-4 flex flex-col md:flex-row md:items-center justify-between gap-2">
+                    <div>
+                        <h2 class="font-display text-2xl font-bold flex items-center gap-3 text-journalText m-0">
+                            <i class="fas fa-chart-line text-emerald-500"></i> Productivity Timeline Logs
+                        </h2>
+                        <p class="text-[10px] font-mono text-journalMuted uppercase tracking-wider mt-1">LOG REAL DAILY STUDY, GOALS MET, AND SPRINT BACKLOG</p>
+                    </div>
+                    <button type="button" onclick="loadProductivityLogs()" class="text-xs font-mono text-indigo-500 hover:underline self-start md:self-auto">
+                        <i class="fas fa-sync"></i> Refresh
+                    </button>
+                </div>
+
+                <form id="productivityAdminForm" class="grid grid-cols-1 md:grid-cols-6 gap-3 items-end edit-control">
+                    <div class="space-y-1">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Date *</label>
+                        <input type="date" id="adminProdDate" required class="w-full text-xs bg-journalSurface border border-journalBorder rounded-xl px-3 py-2 text-journalText">
+                    </div>
+                    <div class="space-y-1">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Study / Research</label>
+                        <input type="number" id="adminProdStudy" min="0" max="100" step="0.5" value="0" required class="w-full text-xs bg-journalSurface border border-journalBorder rounded-xl px-3 py-2 text-journalText">
+                    </div>
+                    <div class="space-y-1">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Goals Met</label>
+                        <input type="number" id="adminProdGoals" min="0" max="100" step="0.5" value="0" required class="w-full text-xs bg-journalSurface border border-journalBorder rounded-xl px-3 py-2 text-journalText">
+                    </div>
+                    <div class="space-y-1">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Pending Work</label>
+                        <input type="number" id="adminProdPending" min="0" max="100" step="0.5" value="0" required class="w-full text-xs bg-journalSurface border border-journalBorder rounded-xl px-3 py-2 text-journalText">
+                    </div>
+                    <div class="space-y-1">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Note</label>
+                        <input type="text" id="adminProdNote" maxlength="300" placeholder="Optional note" class="w-full text-xs bg-journalSurface border border-journalBorder rounded-xl px-3 py-2 text-journalText">
+                    </div>
+                    <button type="submit" class="btn-primary py-2 px-4 rounded-xl text-xs font-mono uppercase font-semibold">Save Log</button>
+                </form>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs font-mono border-collapse">
+                        <thead>
+                            <tr class="border-b border-journalBorder text-journalMuted uppercase">
+                                <th class="p-3">Date</th>
+                                <th class="p-3">Study / Research</th>
+                                <th class="p-3">Goals Met</th>
+                                <th class="p-3">Pending Sprint</th>
+                                <th class="p-3">Note</th>
+                                <th class="p-3 text-right">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="adminProductivityTableBody">
+                            <tr><td colspan="6" class="p-4 text-center italic text-journalMuted">Loading productivity logs...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
             <!-- Activity Focus Section -->
-            <section class="glass-panel rounded-3xl p-6 md:p-8 space-y-6 shadow-xl">
+            <section class="glass-panel rounded-3xl p-6 md:p-8 space-y-6 shadow-xl" id="activitySection">
                 <div class="border-b border-journalBorder pb-4">
                     <h2 class="font-display text-2xl font-bold flex items-center gap-3 text-journalText m-0">
                         <i class="fas fa-running text-indigo-500"></i> Current Activity Focus
                     </h2>
-                    <p class="text-[10px] font-mono text-journalMuted uppercase tracking-wider mt-1">BIO OVERVIEW TEXT</p>
+                    <p class="text-[10px] font-mono text-journalMuted uppercase tracking-wider mt-1">WHAT I'M FOCUSING ON RIGHT NOW</p>
                 </div>
 
                 <form id="activityForm" class="space-y-4">
                     <div class="space-y-1.5">
-                        <label for="activityText" class="text-xs font-mono font-bold uppercase tracking-wider text-journalText">Active Activity Description</label>
-                        <textarea id="activityText" name="text" placeholder="e.g. Architecting enterprise authorization matrix..." required
+                        <label for="activityTag" class="text-xs font-mono font-bold uppercase tracking-wider text-journalText">Focus Tag</label>
+                        <input type="text" id="activityTag" name="tag" maxlength="60" placeholder="e.g. System Design"
+                               class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 focus:outline-none focus:border-indigo-500 text-journalText">
+                    </div>
+                    <div class="space-y-1.5">
+                        <label for="activityText" class="text-xs font-mono font-bold uppercase tracking-wider text-journalText">Active Focus Description</label>
+                        <textarea id="activityText" name="text" placeholder="e.g. Trying to learn system design..." required
                                   class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-4 py-3 focus:outline-none focus:border-indigo-500 text-journalText placeholder:text-journalMuted transition-colors shadow-inner h-28"></textarea>
                     </div>
                     <button type="submit" class="w-full btn-primary py-3.5 rounded-xl text-xs font-mono uppercase tracking-wider font-semibold shadow-md edit-control">
-                        Update Current Activity Status
+                        Update Current Focus Status
                     </button>
                 </form>
             </section>
@@ -497,6 +605,202 @@
             </section>
         </div>
 
+        <!-- ==================== TAB: PREMIUM CONTENT MANAGEMENT ==================== -->
+        <div id="contentTab" class="tab-content space-y-8 hidden">
+            <section class="glass-panel rounded-3xl p-6 md:p-8 space-y-6 shadow-xl">
+                <div class="border-b border-journalBorder pb-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div>
+                        <h2 class="font-display text-2xl font-bold flex items-center gap-3 text-journalText m-0">
+                            <i class="fas fa-photo-video text-indigo-500"></i> Create / Upload Sanctuary Content
+                        </h2>
+                        <p class="text-[10px] font-mono text-journalMuted uppercase tracking-wider mt-1">
+                            PRIVATE ORIGINALS ARE STORED OUTSIDE PUBLIC STATIC PATHS • BLURRED THUMBNAILS AUTO-GENERATED
+                        </p>
+                    </div>
+                    <button type="button" onclick="resetContentForm()" class="btn-secondary text-xs">Reset Form</button>
+                </div>
+
+                <form id="adminContentForm" class="space-y-4" enctype="multipart/form-data">
+                    <input type="hidden" id="cmsContentId" value="">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div class="md:col-span-2 space-y-1">
+                            <label class="text-[10px] font-mono font-bold uppercase text-journalText">Title *</label>
+                            <input type="text" id="cmsTitle" required placeholder="e.g. Twilight Portraits"
+                                   class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 text-journalText">
+                        </div>
+                        <div class="space-y-1">
+                            <label class="text-[10px] font-mono font-bold uppercase text-journalText">Content Type *</label>
+                            <select id="cmsType" class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-3 py-2.5 text-journalText">
+                                <option value="photo">Photo</option>
+                                <option value="video">Video</option>
+                                <option value="blog">Blog Article</option>
+                                <option value="story">Personal Story</option>
+                                <option value="journal">Journal Entry</option>
+                                <option value="update">Exclusive Update</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                        <div class="space-y-1">
+                            <label class="text-[10px] font-mono font-bold uppercase text-journalText">Category</label>
+                            <select id="cmsCategory" class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-3 py-2.5 text-journalText">
+                                <option value="General">General</option>
+                            </select>
+                        </div>
+                        <div class="space-y-1">
+                            <label class="text-[10px] font-mono font-bold uppercase text-journalText">Access Level *</label>
+                            <select id="cmsAccessLevel" class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-3 py-2.5 text-journalText">
+                                <option value="public">Public</option>
+                                <option value="registered">Registered Members</option>
+                                <option value="premium">Premium / Paid Unlock</option>
+                                <option value="private" selected>Private / Owner Only</option>
+                            </select>
+                        </div>
+                        <div class="space-y-1">
+                            <label class="text-[10px] font-mono font-bold uppercase text-journalText">Price (INR ₹)</label>
+                            <input type="number" id="cmsPrice" min="0" value="0"
+                                   class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 text-journalText">
+                        </div>
+                        <div class="space-y-1 flex flex-col justify-end">
+                            <label class="flex items-center gap-2 text-xs font-mono text-journalText bg-journalSurfaceSoft border border-journalBorder rounded-xl px-4 py-2.5 cursor-pointer">
+                                <input type="checkbox" id="cmsPublished" class="rounded text-indigo-500">
+                                <span>Published</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="space-y-1">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Short Description *</label>
+                        <textarea id="cmsDescription" required rows="2" placeholder="Public teaser description..."
+                                  class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 text-journalText"></textarea>
+                    </div>
+
+                    <div class="space-y-1">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Full Article / Story Body (HTML allowed, sanitized server-side)</label>
+                        <textarea id="cmsBody" rows="4" placeholder="<p>Write full article or journal body...</p>"
+                                  class="w-full text-sm font-mono bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 text-journalText"></textarea>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div class="space-y-1">
+                            <label class="text-[10px] font-mono font-bold uppercase text-journalText">Original Media File (Photo/Video)</label>
+                            <input type="file" id="cmsMediaFile" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+                                   class="w-full text-xs bg-journalSurface border border-journalBorder rounded-xl p-2 text-journalText">
+                        </div>
+                        <div class="space-y-1">
+                            <label class="text-[10px] font-mono font-bold uppercase text-journalText">Custom Blurred Preview (Optional)</label>
+                            <input type="file" id="cmsPreviewFile" accept="image/jpeg,image/png,image/webp"
+                                   class="w-full text-xs bg-journalSurface border border-journalBorder rounded-xl p-2 text-journalText">
+                        </div>
+                        <div class="space-y-1">
+                            <label class="text-[10px] font-mono font-bold uppercase text-journalText">Tags (comma-separated)</label>
+                            <input type="text" id="cmsTags" placeholder="photography, editorial"
+                                   class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2 text-journalText">
+                        </div>
+                    </div>
+
+                    <button type="submit" id="cmsSubmitBtn" class="btn-primary py-3 px-6 text-xs uppercase font-mono">
+                        <i class="fas fa-cloud-upload-alt"></i> Save Content Item
+                    </button>
+                </form>
+            </section>
+
+            <!-- Content Library Table -->
+            <section class="glass-panel rounded-3xl p-6 md:p-8 space-y-5 shadow-xl">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-journalBorder pb-4">
+                    <h2 class="font-display text-xl font-bold text-journalText m-0">Managed Content Library</h2>
+                    <button type="button" onclick="loadAdminContent()" class="text-xs font-mono text-indigo-500 hover:underline"><i class="fas fa-sync"></i> Refresh</button>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs font-mono border-collapse">
+                        <thead>
+                            <tr class="border-b border-journalBorder text-journalMuted uppercase">
+                                <th class="p-3">Preview</th>
+                                <th class="p-3">Title &amp; Category</th>
+                                <th class="p-3">Type</th>
+                                <th class="p-3">Access</th>
+                                <th class="p-3">Price</th>
+                                <th class="p-3">Status</th>
+                                <th class="p-3 text-right">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="adminContentTableBody">
+                            <tr><td colspan="7" class="p-4 text-center italic text-journalMuted">Loading content...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Category Management -->
+            <section class="glass-panel rounded-3xl p-6 md:p-8 space-y-4 shadow-xl">
+                <h2 class="font-display text-xl font-bold text-journalText m-0">Manage Content Categories</h2>
+                <form id="adminCategoryForm" class="flex flex-col sm:flex-row gap-3">
+                    <input type="text" id="newCatName" placeholder="Category name" required
+                           class="flex-1 text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2 text-journalText">
+                    <input type="text" id="newCatDesc" placeholder="Short description (optional)"
+                           class="flex-1 text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2 text-journalText">
+                    <button type="submit" class="btn-primary text-xs">Add Category</button>
+                </form>
+                <div id="adminCategoriesList" class="flex flex-wrap gap-2"></div>
+            </section>
+        </div>
+
+        <!-- ==================== TAB: PURCHASES & REVENUE ==================== -->
+        <div id="purchasesTab" class="tab-content space-y-8 hidden">
+            <section class="glass-panel rounded-3xl p-6 md:p-8 space-y-6 shadow-xl">
+                <div class="border-b border-journalBorder pb-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 class="font-display text-2xl font-bold text-journalText m-0">Purchases &amp; Transactions</h2>
+                        <p class="text-[10px] font-mono text-journalMuted uppercase tracking-wider mt-1">DEMO SIMULATED TRANSACTIONS STRICTLY SEPARATED FROM REAL REVENUE</p>
+                    </div>
+                    <button type="button" onclick="loadAdminPurchases()" class="text-xs font-mono text-indigo-500 hover:underline"><i class="fas fa-sync"></i> Refresh</button>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                    <div class="bg-amber-500/10 border border-amber-500/30 p-4 rounded-2xl">
+                        <div class="text-[10px] font-mono uppercase text-amber-500 font-bold">Demo Purchases (Count)</div>
+                        <div class="text-2xl font-bold text-journalText mt-1" id="statDemoCount">0</div>
+                    </div>
+                    <div class="bg-amber-500/10 border border-amber-500/30 p-4 rounded-2xl">
+                        <div class="text-[10px] font-mono uppercase text-amber-500 font-bold">Demo Simulated ₹</div>
+                        <div class="text-2xl font-bold text-amber-500 mt-1" id="statDemoTotal">₹0</div>
+                    </div>
+                    <div class="bg-emerald-500/10 border border-emerald-500/30 p-4 rounded-2xl">
+                        <div class="text-[10px] font-mono uppercase text-emerald-500 font-bold">Real Purchases (Count)</div>
+                        <div class="text-2xl font-bold text-journalText mt-1" id="statRealCount">0</div>
+                    </div>
+                    <div class="bg-emerald-500/10 border border-emerald-500/30 p-4 rounded-2xl">
+                        <div class="text-[10px] font-mono uppercase text-emerald-500 font-bold">Real Revenue ₹</div>
+                        <div class="text-2xl font-bold text-emerald-500 mt-1" id="statRealTotal">₹0</div>
+                    </div>
+                    <div class="bg-red-500/10 border border-red-500/30 p-4 rounded-2xl">
+                        <div class="text-[10px] font-mono uppercase text-red-500 font-bold">Failed Txns</div>
+                        <div class="text-2xl font-bold text-red-500 mt-1" id="statFailedCount">0</div>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs font-mono border-collapse">
+                        <thead>
+                            <tr class="border-b border-journalBorder text-journalMuted uppercase">
+                                <th class="p-3">User</th>
+                                <th class="p-3">Content</th>
+                                <th class="p-3">Mode</th>
+                                <th class="p-3">Amount</th>
+                                <th class="p-3">Reference</th>
+                                <th class="p-3">Status</th>
+                                <th class="p-3">Date</th>
+                            </tr>
+                        </thead>
+                        <tbody id="adminPurchasesTableBody">
+                            <tr><td colspan="7" class="p-4 text-center italic text-journalMuted">Loading purchases...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+
     </main>
 
     <%- include('partials/footer') %>
@@ -525,7 +829,12 @@
                 btn.classList.add('active');
             }
 
-            if (tabId === 'usersTab') {
+            if (tabId === 'contentTab') {
+                loadAdminCategories();
+                loadAdminContent();
+            } else if (tabId === 'purchasesTab') {
+                loadAdminPurchases();
+            } else if (tabId === 'usersTab') {
                 loadUsersDirectory();
                 loadPendingRequests();
                 loadInvitationRequests();
@@ -589,7 +898,11 @@
                 if (formId === 'workingForm') data.projects = collectItems('project');
                 if (formId === 'studyForm') data.study = collectItems('study');
                 if (formId === 'deadlineForm') data.deadlines = collectItems('deadline');
-                if (formId === 'activityForm') data.text = document.getElementById('activityText').value;
+                if (formId === 'languagesForm') data.languages = collectItems('language');
+                if (formId === 'activityForm') {
+                    data.text = document.getElementById('activityText').value;
+                    data.tag = document.getElementById('activityTag')?.value || 'Primary Focus';
+                }
 
                 try {
                     const res = await fetch(`/api/admin/${endpoint}`, {
@@ -614,7 +927,7 @@
                 if (el.dataset.id) obj._id = el.dataset.id;
                 el.querySelectorAll('input, textarea, select').forEach(input => {
                     const fieldName = input.name.split('_')[2] || input.name;
-                    obj[fieldName] = input.value;
+                    obj[fieldName] = input.type === 'checkbox' ? input.checked : input.value;
                 });
                 items.push(obj);
             });
@@ -627,19 +940,34 @@
             div.className = 'item-group';
             div.dataset.type = 'skill';
             if (skill._id) div.dataset.id = skill._id;
+            const status = skill.status || 'Active Study';
             div.innerHTML = `
                 <button type="button" class="absolute top-4 right-4 bg-red-500/10 text-red-600 text-xs py-1 px-3 rounded-full font-mono uppercase font-semibold edit-control" onclick="this.parentElement.remove()">Remove</button>
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div class="form-group">
-                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Skill Name</label>
-                        <input type="text" name="skill_${index}_name" value="${skill.name || ''}" placeholder="e.g. Python" required 
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                    <div class="form-group md:col-span-2">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Topic / Skill Name</label>
+                        <input type="text" name="skill_${index}_name" value="${skill.name || ''}" placeholder="e.g. Full Stack Development" required 
                                class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 text-journalText" />
+                    </div>
+                    <div class="form-group">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Status</label>
+                        <select name="skill_${index}_status" class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-3 py-2.5 text-journalText">
+                            <option ${status === 'Active Study' ? 'selected' : ''}>Active Study</option>
+                            <option ${status === 'In Progress' ? 'selected' : ''}>In Progress</option>
+                            <option ${status === 'Paused' ? 'selected' : ''}>Paused</option>
+                            <option ${status === 'Completed' ? 'selected' : ''}>Completed</option>
+                        </select>
                     </div>
                     <div class="form-group">
                         <label class="text-[10px] font-mono font-bold uppercase text-journalText">Progress (%)</label>
                         <input type="number" name="skill_${index}_progress" min="0" max="100" value="${skill.progress || 0}" required 
                                class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 text-journalText" />
                     </div>
+                </div>
+                <div class="form-group mt-2">
+                    <label class="text-[10px] font-mono font-bold uppercase text-journalText">Category</label>
+                    <input type="text" name="skill_${index}_category" value="${skill.category || 'Engineering'}" placeholder="e.g. Backend, AI / ML"
+                           class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-4 py-2 text-journalText" />
                 </div>
                 <div class="form-group mt-3">
                     <label class="text-[10px] font-mono font-bold uppercase text-journalText">Description</label>
@@ -661,7 +989,7 @@
             container.appendChild(skillTemplate({}, container.children.length));
         };
 
-        // Project Template
+        // Project Template (Active Engagements & Featured Portfolio)
         const projectTemplate = (proj = {}, index) => {
             const div = document.createElement('div');
             div.className = 'item-group';
@@ -669,13 +997,28 @@
             if (proj._id) div.dataset.id = proj._id;
             
             let formattedDate = proj.date ? new Date(proj.date).toISOString().split('T')[0] : '';
+            let formattedStartDate = proj.startDate ? new Date(proj.startDate).toISOString().split('T')[0] : '';
+            const status = proj.status || (Number(proj.progress) === 100 ? 'Completed' : 'Active');
+            const techVal = Array.isArray(proj.techStack) ? proj.techStack.join(', ') : (proj.techStack || '');
+            const showEng = proj.showInEngagements !== false;
+            const isPort = Boolean(proj.isFeaturedPortfolio);
+
             div.innerHTML = `
                 <button type="button" class="absolute top-4 right-4 bg-red-500/10 text-red-600 text-xs py-1 px-3 rounded-full font-mono uppercase font-semibold edit-control" onclick="this.parentElement.remove()">Remove</button>
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
                     <div class="form-group md:col-span-2">
                         <label class="text-[10px] font-mono font-bold uppercase text-journalText">Project Title</label>
                         <input type="text" name="project_${index}_title" value="${proj.title || ''}" required 
                                class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 text-journalText" />
+                    </div>
+                    <div class="form-group">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Status</label>
+                        <select name="project_${index}_status" class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-3 py-2.5 text-journalText">
+                            <option ${status === 'Active' ? 'selected' : ''}>Active</option>
+                            <option ${status === 'Planning' ? 'selected' : ''}>Planning</option>
+                            <option ${status === 'Paused' ? 'selected' : ''}>Paused</option>
+                            <option ${status === 'Completed' ? 'selected' : ''}>Completed</option>
+                        </select>
                     </div>
                     <div class="form-group">
                         <label class="text-[10px] font-mono font-bold uppercase text-journalText">Progress (%)</label>
@@ -683,12 +1026,54 @@
                                class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 text-journalText" />
                     </div>
                 </div>
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-3">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-2">
+                    <div class="form-group">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Category</label>
+                        <input type="text" name="project_${index}_category" value="${proj.category || 'Web App'}" placeholder="e.g. Mobile App, AI"
+                               class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-4 py-2 text-journalText" />
+                    </div>
+                    <div class="form-group">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Start Date</label>
+                        <input type="date" name="project_${index}_startDate" value="${formattedStartDate}"
+                               class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-4 py-2 text-journalText" />
+                    </div>
                     <div class="form-group">
                         <label class="text-[10px] font-mono font-bold uppercase text-journalText">Target Date</label>
                         <input type="date" name="project_${index}_date" value="${formattedDate}" required 
-                               class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 text-journalText" />
+                               class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-4 py-2 text-journalText" />
                     </div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-2">
+                    <div class="form-group">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Tech Stack (comma-separated)</label>
+                        <input type="text" name="project_${index}_techStack" value="${techVal}" placeholder="Node.js, MongoDB, Tailwind"
+                               class="w-full text-xs font-mono bg-journalSurface border border-journalBorder rounded-xl px-3 py-2 text-journalText" />
+                    </div>
+                    <div class="form-group">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">GitHub URL</label>
+                        <input type="text" name="project_${index}_githubUrl" value="${proj.githubUrl || ''}" placeholder="https://github.com/..."
+                               class="w-full text-xs font-mono bg-journalSurface border border-journalBorder rounded-xl px-3 py-2 text-journalText" />
+                    </div>
+                    <div class="form-group">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Live Demo URL</label>
+                        <input type="text" name="project_${index}_liveUrl" value="${proj.liveUrl || ''}" placeholder="https://..."
+                               class="w-full text-xs font-mono bg-journalSurface border border-journalBorder rounded-xl px-3 py-2 text-journalText" />
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-2 items-center">
+                    <div class="form-group">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Thumbnail Path / URL</label>
+                        <input type="text" name="project_${index}_thumbnail" value="${proj.thumbnail || ''}" placeholder="/img/proj-moveon.jpg"
+                               class="w-full text-xs font-mono bg-journalSurface border border-journalBorder rounded-xl px-3 py-2 text-journalText" />
+                    </div>
+                    <label class="flex items-center gap-2 text-xs font-mono text-journalText cursor-pointer">
+                        <input type="checkbox" name="project_${index}_showInEngagements" ${showEng ? 'checked' : ''} class="rounded text-indigo-500">
+                        <span>Show in Active Engagements</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs font-mono text-journalText cursor-pointer">
+                        <input type="checkbox" name="project_${index}_isFeaturedPortfolio" ${isPort ? 'checked' : ''} class="rounded text-indigo-500">
+                        <span>Feature in Portfolio</span>
+                    </label>
                 </div>
                 <div class="form-group mt-3">
                     <label class="text-[10px] font-mono font-bold uppercase text-journalText">Description</label>
@@ -715,6 +1100,7 @@
             div.className = 'item-group';
             div.dataset.type = 'study';
             if (item._id) div.dataset.id = item._id;
+            const lastRev = item.lastReviewedAt ? new Date(item.lastReviewedAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
             div.innerHTML = `
                 <button type="button" class="absolute top-3 right-3 text-red-500 text-[9px] font-mono uppercase edit-control" onclick="this.parentElement.remove()">✕</button>
                 <div class="form-group">
@@ -722,14 +1108,27 @@
                     <input type="text" name="study_${index}_topic" value="${item.topic || ''}" required 
                            class="w-full text-xs font-body bg-journalSurface border border-journalBorder rounded-xl px-3 py-2 text-journalText" />
                 </div>
-                <div class="form-group">
-                    <label class="text-[9px] font-mono font-bold uppercase text-journalText">Status</label>
-                    <select name="study_${index}_status" class="w-full text-xs font-body bg-journalSurface border border-journalBorder rounded-xl px-2 py-2 text-journalText">
-                        <option ${item.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
-                        <option ${item.status === 'Starting Soon' ? 'selected' : ''}>Starting Soon</option>
-                        <option ${item.status === 'Revisiting' ? 'selected' : ''}>Revisiting</option>
-                        <option ${item.status === 'Ongoing Study' ? 'selected' : ''}>Ongoing Study</option>
-                    </select>
+                <div class="grid grid-cols-3 gap-2">
+                    <div class="form-group">
+                        <label class="text-[9px] font-mono font-bold uppercase text-journalText">Status</label>
+                        <select name="study_${index}_status" class="w-full text-xs font-body bg-journalSurface border border-journalBorder rounded-xl px-2 py-2 text-journalText">
+                            <option ${item.status === 'In Progress' ? 'selected' : ''}>In Progress</option>
+                            <option ${item.status === 'Starting Soon' ? 'selected' : ''}>Starting Soon</option>
+                            <option ${item.status === 'Revisiting' ? 'selected' : ''}>Revisiting</option>
+                            <option ${item.status === 'Ongoing Study' ? 'selected' : ''}>Ongoing Study</option>
+                            <option ${item.status === 'Completed' ? 'selected' : ''}>Completed</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="text-[9px] font-mono font-bold uppercase text-journalText">Progress %</label>
+                        <input type="number" name="study_${index}_progress" min="0" max="100" value="${item.progress || 0}"
+                               class="w-full text-xs font-body bg-journalSurface border border-journalBorder rounded-xl px-2 py-2 text-journalText" />
+                    </div>
+                    <div class="form-group">
+                        <label class="text-[9px] font-mono font-bold uppercase text-journalText">Reviewed</label>
+                        <input type="date" name="study_${index}_lastReviewedAt" value="${lastRev}"
+                               class="w-full text-xs font-body bg-journalSurface border border-journalBorder rounded-xl px-2 py-2 text-journalText" />
+                    </div>
                 </div>
             `;
             return div;
@@ -746,17 +1145,28 @@
             div.dataset.type = 'deadline';
             if (item._id) div.dataset.id = item._id;
             let formattedDate = item.date ? new Date(item.date).toISOString().split('T')[0] : '';
+            const mStatus = item.status || 'Pending';
             div.innerHTML = `
                 <button type="button" class="absolute top-3 right-3 text-red-500 text-[9px] font-mono uppercase edit-control" onclick="this.parentElement.remove()">✕</button>
                 <div class="form-group">
-                    <label class="text-[9px] font-mono font-bold uppercase text-journalText">Milestone Task</label>
+                    <label class="text-[9px] font-mono font-bold uppercase text-journalText">Milestone Title</label>
                     <input type="text" name="deadline_${index}_task" value="${item.task || ''}" required 
                            class="w-full text-xs font-body bg-journalSurface border border-journalBorder rounded-xl px-3 py-2 text-journalText" />
                 </div>
-                <div class="form-group">
-                    <label class="text-[9px] font-mono font-bold uppercase text-journalText">Date Limit</label>
-                    <input type="date" name="deadline_${index}_date" value="${formattedDate}" required 
-                           class="w-full text-xs font-body bg-journalSurface border border-journalBorder rounded-xl px-3 py-2 text-journalText" />
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="form-group">
+                        <label class="text-[9px] font-mono font-bold uppercase text-journalText">Target Date</label>
+                        <input type="date" name="deadline_${index}_date" value="${formattedDate}" required 
+                               class="w-full text-xs font-body bg-journalSurface border border-journalBorder rounded-xl px-3 py-2 text-journalText" />
+                    </div>
+                    <div class="form-group">
+                        <label class="text-[9px] font-mono font-bold uppercase text-journalText">Status</label>
+                        <select name="deadline_${index}_status" class="w-full text-xs font-body bg-journalSurface border border-journalBorder rounded-xl px-2 py-2 text-journalText">
+                            <option ${mStatus === 'Pending' ? 'selected' : ''}>Pending</option>
+                            <option ${mStatus === 'In Progress' ? 'selected' : ''}>In Progress</option>
+                            <option ${mStatus === 'Completed' ? 'selected' : ''}>Completed</option>
+                        </select>
+                    </div>
                 </div>
             `;
             return div;
@@ -766,6 +1176,99 @@
             const container = document.getElementById('deadlineContainer');
             container.appendChild(deadlineTemplate({}, container.children.length));
         };
+
+        const languageTemplate = (lang = {}, index) => {
+            const div = document.createElement('div');
+            div.className = 'item-group';
+            div.dataset.type = 'language';
+            if (lang._id) div.dataset.id = lang._id;
+            const lStatus = lang.learningStatus || 'Currently Learning';
+            div.innerHTML = `
+                <button type="button" class="absolute top-4 right-4 bg-red-500/10 text-red-600 text-xs py-1 px-3 rounded-full font-mono uppercase font-semibold edit-control" onclick="this.parentElement.remove()">Remove</button>
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                    <div class="form-group">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Language</label>
+                        <input type="text" name="language_${index}_name" value="${lang.name || ''}" placeholder="e.g. Russian" required
+                               class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-4 py-2 text-journalText" />
+                    </div>
+                    <div class="form-group">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Flag Code (ISO)</label>
+                        <input type="text" name="language_${index}_flagCode" value="${lang.flagCode || 'globe'}" placeholder="in, gb, ru, jp"
+                               class="w-full text-sm font-mono bg-journalSurface border border-journalBorder rounded-xl px-4 py-2 text-journalText" />
+                    </div>
+                    <div class="form-group">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Proficiency Level</label>
+                        <input type="text" name="language_${index}_proficiency" value="${lang.proficiency || ''}" placeholder="e.g. Intermediate / Conversational" required
+                               class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-4 py-2 text-journalText" />
+                    </div>
+                    <div class="form-group">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Progress (%)</label>
+                        <input type="number" name="language_${index}_progress" min="0" max="100" value="${lang.progress || 50}" required
+                               class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-4 py-2 text-journalText" />
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-2">
+                    <div class="form-group">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Learning Status</label>
+                        <select name="language_${index}_learningStatus" class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-3 py-2 text-journalText">
+                            <option ${lStatus === 'Native' ? 'selected' : ''}>Native</option>
+                            <option ${lStatus === 'Fluent' ? 'selected' : ''}>Fluent</option>
+                            <option ${lStatus === 'Proficient' ? 'selected' : ''}>Proficient</option>
+                            <option ${lStatus === 'Currently Learning' ? 'selected' : ''}>Currently Learning</option>
+                            <option ${lStatus === 'Practicing' ? 'selected' : ''}>Practicing</option>
+                            <option ${lStatus === 'Paused' ? 'selected' : ''}>Paused</option>
+                        </select>
+                    </div>
+                    <div class="form-group md:col-span-2">
+                        <label class="text-[10px] font-mono font-bold uppercase text-journalText">Optional Description</label>
+                        <input type="text" name="language_${index}_description" value="${lang.description || ''}" placeholder="e.g. Daily vocabulary and reading practice"
+                               class="w-full text-sm font-body bg-journalSurface border border-journalBorder rounded-xl px-4 py-2 text-journalText" />
+                    </div>
+                </div>
+            `;
+            return div;
+        };
+
+        const addLanguage = () => {
+            const container = document.getElementById('languagesContainer');
+            container.appendChild(languageTemplate({}, container.children.length));
+        };
+
+        async function loadProductivityLogs() {
+            try {
+                const res = await fetch('/api/admin/productivity');
+                if (!res.ok) return;
+                const logs = await res.json();
+                const tbody = document.getElementById('adminProductivityTableBody');
+                if (!tbody) return;
+                if (!logs || logs.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="6" class="p-4 text-center italic text-journalMuted">No productivity logs recorded yet.</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = logs.map(l => `
+                    <tr class="border-b border-journalBorder/40">
+                        <td class="p-3 font-bold text-journalText">${new Date(l.date).toISOString().slice(0, 10)}</td>
+                        <td class="p-3">${l.studyResearch}</td>
+                        <td class="p-3 text-emerald-500 font-bold">${l.goalsMet}</td>
+                        <td class="p-3 text-amber-500">${l.pendingSprintWork}</td>
+                        <td class="p-3 text-journalMuted">${l.note || ''}</td>
+                        <td class="p-3 text-right">
+                            <button type="button" onclick="deleteProductivityLog('${l._id}')" class="text-red-500 hover:underline">Delete</button>
+                        </td>
+                    </tr>
+                `).join('');
+            } catch (err) { console.error(err); }
+        }
+
+        async function deleteProductivityLog(id) {
+            if (!confirm('Delete this productivity log?')) return;
+            try {
+                const res = await fetch(`/api/admin/productivity/${id}`, { method: 'DELETE' });
+                const data = await res.json();
+                showToast(data.success || data.error, res.ok ? 'success' : 'error');
+                loadProductivityLogs();
+            } catch (err) { showToast('Error deleting log', 'error'); }
+        }
 
         // TAB 2: Users & Approvals Logic
         let cachedUsers = [];
@@ -1142,20 +1645,240 @@
             loadEditorialData('projects', 'projectsContainer', projectTemplate);
             loadEditorialData('study', 'studyContainer', studyTemplate);
             loadEditorialData('deadlines', 'deadlineContainer', deadlineTemplate);
+            loadEditorialData('languages', 'languagesContainer', languageTemplate);
+            loadProductivityLogs();
+
+            const prodDateInput = document.getElementById('adminProdDate');
+            if (prodDateInput && !prodDateInput.value) {
+                prodDateInput.value = new Date().toISOString().slice(0, 10);
+            }
 
             fetch('/api/admin/activity').then(r => r.json()).then(data => {
                 const el = document.getElementById('activityText');
                 if (el) el.value = data.text || '';
+                const tagEl = document.getElementById('activityTag');
+                if (tagEl && data.tag) tagEl.value = data.tag;
             });
 
             saveEditorialData('learningForm', 'skills', 'Learning Skills saved successfully!');
             saveEditorialData('workingForm', 'projects', 'Working Projects saved successfully!');
             saveEditorialData('studyForm', 'study', 'Study Focus saved successfully!');
-            saveEditorialData('deadlineForm', 'deadlines', 'Deadlines saved successfully!');
-            saveEditorialData('activityForm', 'activity', 'Current Activity updated successfully!');
+            saveEditorialData('deadlineForm', 'deadlines', 'Milestones saved successfully!');
+            saveEditorialData('languagesForm', 'languages', 'Languages saved successfully!');
+            saveEditorialData('activityForm', 'activity', 'Current Focus updated successfully!');
+
+            document.getElementById('productivityAdminForm')?.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                try {
+                    const res = await fetch('/api/admin/productivity', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            date: document.getElementById('adminProdDate').value,
+                            studyResearch: document.getElementById('adminProdStudy').value,
+                            goalsMet: document.getElementById('adminProdGoals').value,
+                            pendingSprintWork: document.getElementById('adminProdPending').value,
+                            note: document.getElementById('adminProdNote').value
+                        })
+                    });
+                    const result = await res.json();
+                    showToast(result.success || result.error, res.ok ? 'success' : 'error');
+                    if (res.ok) {
+                        document.getElementById('adminProdNote').value = '';
+                        loadProductivityLogs();
+                    }
+                } catch (err) {
+                    showToast('Network error while saving productivity log', 'error');
+                }
+            });
 
             applyPermissionRestrictions();
         });
+
+        // ==================== PREMIUM CONTENT & PURCHASES ADMIN LOGIC ====================
+        let adminContentCache = [];
+
+        function resetContentForm() {
+            document.getElementById('adminContentForm').reset();
+            document.getElementById('cmsContentId').value = '';
+            document.getElementById('cmsSubmitBtn').innerHTML = '<i class="fas fa-cloud-upload-alt"></i> Save Content Item';
+        }
+
+        async function loadAdminCategories() {
+            try {
+                const res = await fetch('/api/admin/categories');
+                if (!res.ok) return;
+                const data = await res.json();
+                const sel = document.getElementById('cmsCategory');
+                const list = document.getElementById('adminCategoriesList');
+                const cats = data.categories || [];
+                sel.innerHTML = '<option value="General">General</option>' + cats.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+                list.innerHTML = cats.map(c => `
+                    <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-journalSurfaceSoft border border-journalBorder text-xs font-mono">
+                        ${c.name}
+                        <button type="button" onclick="deleteAdminCategory('${c._id}')" class="text-red-500 hover:text-red-400">&times;</button>
+                    </span>
+                `).join('');
+            } catch (err) { console.error(err); }
+        }
+
+        document.getElementById('adminCategoryForm')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const res = await fetch('/api/admin/categories', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    name: document.getElementById('newCatName').value,
+                    description: document.getElementById('newCatDesc').value
+                })
+            });
+            const data = await res.json();
+            showToast(data.success || data.error, res.ok ? 'success' : 'error');
+            if (res.ok) {
+                e.target.reset();
+                loadAdminCategories();
+            }
+        });
+
+        async function deleteAdminCategory(id) {
+            if (!confirm('Delete this category?')) return;
+            const res = await fetch(`/api/admin/categories/${id}`, { method: 'DELETE' });
+            const data = await res.json();
+            showToast(data.success || data.error, res.ok ? 'success' : 'error');
+            loadAdminCategories();
+        }
+
+        async function loadAdminContent() {
+            try {
+                const res = await fetch('/api/admin/content');
+                if (!res.ok) return;
+                const data = await res.json();
+                adminContentCache = data.items || [];
+                const tbody = document.getElementById('adminContentTableBody');
+                if (adminContentCache.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="7" class="p-4 text-center italic text-journalMuted">No content items yet.</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = adminContentCache.map(item => `
+                    <tr class="border-b border-journalBorder/40 hover:bg-journalSurfaceSoft/40">
+                        <td class="p-3"><img src="${item.previewUrl}" alt="" class="w-14 h-10 object-cover rounded-lg border border-journalBorder"></td>
+                        <td class="p-3 font-bold text-journalText">${item.title}<div class="text-[10px] text-journalMuted font-normal">${item.category}</div></td>
+                        <td class="p-3 uppercase text-[10px]">${item.contentType}</td>
+                        <td class="p-3 uppercase text-[10px] font-bold">${item.accessLevel}</td>
+                        <td class="p-3">${item.accessLevel === 'premium' ? ('₹' + item.price) : 'Free'}</td>
+                        <td class="p-3"><span class="px-2 py-0.5 rounded-full text-[10px] ${item.published ? 'bg-emerald-500/15 text-emerald-500' : 'bg-slate-500/15 text-slate-400'}">${item.published ? 'Published' : 'Draft'}</span></td>
+                        <td class="p-3 text-right space-x-2">
+                            <button type="button" onclick="editAdminContent('${item._id}')" class="text-indigo-500 hover:underline">Edit</button>
+                            <button type="button" onclick="togglePublishContent('${item._id}')" class="text-amber-500 hover:underline">${item.published ? 'Unpublish' : 'Publish'}</button>
+                            <button type="button" onclick="regenPreviewThumb('${item._id}')" class="text-purple-500 hover:underline">Thumb</button>
+                            <button type="button" onclick="deleteAdminContent('${item._id}')" class="text-red-500 hover:underline">Delete</button>
+                        </td>
+                    </tr>
+                `).join('');
+            } catch (err) { console.error(err); }
+        }
+
+        function editAdminContent(id) {
+            const item = adminContentCache.find(i => String(i._id) === String(id));
+            if (!item) return;
+            document.getElementById('cmsContentId').value = item._id;
+            document.getElementById('cmsTitle').value = item.title;
+            document.getElementById('cmsType').value = item.contentType;
+            document.getElementById('cmsCategory').value = item.category || 'General';
+            document.getElementById('cmsAccessLevel').value = item.accessLevel;
+            document.getElementById('cmsPrice').value = item.price || 0;
+            document.getElementById('cmsPublished').checked = Boolean(item.published);
+            document.getElementById('cmsDescription').value = item.description || '';
+            document.getElementById('cmsBody').value = item.body || '';
+            document.getElementById('cmsTags').value = (item.tags || []).join(', ');
+            document.getElementById('cmsSubmitBtn').innerHTML = '<i class="fas fa-save"></i> Update Content Item';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        document.getElementById('adminContentForm')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const id = document.getElementById('cmsContentId').value;
+            const fd = new FormData();
+            fd.append('title', document.getElementById('cmsTitle').value);
+            fd.append('contentType', document.getElementById('cmsType').value);
+            fd.append('category', document.getElementById('cmsCategory').value);
+            fd.append('accessLevel', document.getElementById('cmsAccessLevel').value);
+            fd.append('price', document.getElementById('cmsPrice').value);
+            fd.append('published', document.getElementById('cmsPublished').checked ? 'true' : 'false');
+            fd.append('description', document.getElementById('cmsDescription').value);
+            fd.append('body', document.getElementById('cmsBody').value);
+            fd.append('tags', document.getElementById('cmsTags').value);
+
+            const mediaInput = document.getElementById('cmsMediaFile');
+            const prevInput = document.getElementById('cmsPreviewFile');
+            if (mediaInput.files[0]) fd.append('mediaFile', mediaInput.files[0]);
+            if (prevInput.files[0]) fd.append('previewFile', prevInput.files[0]);
+
+            const res = await fetch(id ? `/api/admin/content/${id}` : '/api/admin/content', {
+                method: id ? 'PUT' : 'POST',
+                body: fd
+            });
+            const data = await res.json();
+            showToast(data.success || data.error, res.ok ? 'success' : 'error');
+            if (res.ok) {
+                resetContentForm();
+                loadAdminContent();
+            }
+        });
+
+        async function togglePublishContent(id) {
+            const res = await fetch(`/api/admin/content/${id}/publish`, { method: 'PATCH' });
+            const data = await res.json();
+            showToast(data.success || data.error, res.ok ? 'success' : 'error');
+            loadAdminContent();
+        }
+
+        async function regenPreviewThumb(id) {
+            const res = await fetch(`/api/admin/content/${id}/generate-preview`, { method: 'POST' });
+            const data = await res.json();
+            showToast(data.success || data.error, res.ok ? 'success' : 'error');
+            loadAdminContent();
+        }
+
+        async function deleteAdminContent(id) {
+            if (!confirm('Delete this content item and its private media permanently?')) return;
+            const res = await fetch(`/api/admin/content/${id}`, { method: 'DELETE' });
+            const data = await res.json();
+            showToast(data.success || data.error, res.ok ? 'success' : 'error');
+            loadAdminContent();
+        }
+
+        async function loadAdminPurchases() {
+            try {
+                const res = await fetch('/api/admin/purchases');
+                if (!res.ok) return;
+                const data = await res.json();
+                const s = data.summary || {};
+                document.getElementById('statDemoCount').textContent = s.demoCount || 0;
+                document.getElementById('statDemoTotal').textContent = '₹' + (s.demoSimulatedTotalINR || 0);
+                document.getElementById('statRealCount').textContent = s.realCount || 0;
+                document.getElementById('statRealTotal').textContent = '₹' + (s.realTotalINR || 0);
+                document.getElementById('statFailedCount').textContent = s.failedCount || 0;
+
+                const tbody = document.getElementById('adminPurchasesTableBody');
+                const rows = data.purchases || [];
+                if (rows.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="7" class="p-4 text-center italic text-journalMuted">No purchase records yet.</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = rows.map(p => `
+                    <tr class="border-b border-journalBorder/40">
+                        <td class="p-3 font-bold text-journalText">${p.username}</td>
+                        <td class="p-3">${p.contentTitle}</td>
+                        <td class="p-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${p.isDemo ? 'bg-amber-500/15 text-amber-500' : 'bg-emerald-500/15 text-emerald-500'}">${p.isDemo ? 'DEMO' : 'REAL'}</span></td>
+                        <td class="p-3">₹${p.amount} ${p.currency}</td>
+                        <td class="p-3 text-journalMuted">${p.transactionReference}</td>
+                        <td class="p-3"><span class="px-2 py-0.5 rounded-full text-[10px] uppercase font-bold ${p.paymentStatus === 'succeeded' ? 'bg-emerald-500/10 text-emerald-500' : 'bg-red-500/10 text-red-500'}">${p.paymentStatus}</span></td>
+                        <td class="p-3 text-journalMuted">${p.purchasedAt ? new Date(p.purchasedAt).toLocaleString() : ''}</td>
+                    </tr>
+                `).join('');
+            } catch (err) { console.error(err); }
+        }
     </script>
 </body>
 </html>

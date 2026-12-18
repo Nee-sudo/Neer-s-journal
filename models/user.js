@@ -69,7 +69,36 @@ const userSchema = new Schema({
     },
     activeSessions: [activeSessionSchema],
     resetPasswordToken: String,
-    resetPasswordExpires: Date
+    resetPasswordExpires: Date,
+    displayName: {
+        type: String,
+        trim: true,
+        maxlength: 80
+    },
+    bio: {
+        type: String,
+        trim: true,
+        maxlength: 500
+    },
+    emailVerified: {
+        type: Boolean,
+        default: false
+    },
+    emailVerificationToken: String,
+    emailVerificationExpires: Date,
+    membershipTier: {
+        type: String,
+        enum: ['free', 'registered', 'premium'],
+        default: 'registered'
+    },
+    membershipExpiresAt: {
+        type: Date,
+        default: null
+    },
+    savedArticles: [{
+        type: Schema.Types.ObjectId,
+        ref: 'Content'
+    }]
 }, {
     timestamps: true
 });

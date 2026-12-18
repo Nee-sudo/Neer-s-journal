@@ -64,10 +64,34 @@ const isAuthenticated = (req, res, next) => {
     if (req.isAuthenticated()) {
         return next();
     }
-    if (req.originalUrl.startsWith('/api/') || req.xhr || (req.headers && req.headers.accept && req.headers.accept.includes('application/json'))) {
+    if (req.originalUrl.startsWith('/api/') || req.originalUrl.startsWith('/media/') || req.xhr || (req.headers && req.headers.accept && req.headers.accept.includes('application/json'))) {
         return res.status(401).json({ error: 'Authentication required. Please log in.' });
     }
-    return res.redirect('/login');
+    const returnTo = encodeURIComponent(req.originalUrl || '/home');
+    return res.redirect(`/login?returnTo=${returnTo}`);
+};
+
+// Require verified email for protected member/journal routes
+const requireVerifiedEmail = (req, res, next) => {
+    if (!req.isAuthenticated() || !req.user) {
+        if (req.originalUrl.startsWith('/api/') || req.originalUrl.startsWith('/media/') || req.xhr) {
+            return res.status(401).json({ error: 'Authentication required. Please log in.' });
+        }
+        return res.redirect('/login');
+    }
+    const isAdminOrVerified = Boolean(
+        req.user.emailVerified ||
+        req.user.isAdmin ||
+        req.user.role === ROLES.SUPER_ADMIN ||
+        req.user.role === ROLES.ADMIN
+    );
+    if (isAdminOrVerified) {
+        return next();
+    }
+    if (req.originalUrl.startsWith('/api/') || req.originalUrl.startsWith('/media/') || req.xhr || (req.headers && req.headers.accept && req.headers.accept.includes('application/json'))) {
+        return res.status(403).json({ error: 'Email verification required before accessing protected membership content.', needsVerification: true });
+    }
+    return res.status(403).redirect('/dashboard?verifyRequired=1');
 };
 
 // Account lock and status verification middleware
@@ -184,6 +208,7 @@ const authorize = (permissions) => {
 
 module.exports = {
     isAuthenticated,
+    requireVerifiedEmail,
     checkAccountStatus,
     authorize,
     logAuditAction,

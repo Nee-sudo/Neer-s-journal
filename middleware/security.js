@@ -5,7 +5,7 @@ const sanitizeMongoQuery = (req, res, next) => {
         
         for (const key in obj) {
             if (Object.prototype.hasOwnProperty.call(obj, key)) {
-                if (key.startsWith('$')) {
+                if (key.startsWith('$') || key.includes('.')) {
                     delete obj[key];
                 } else if (typeof obj[key] === 'object' && obj[key] !== null) {
                     cleanObject(obj[key]);
@@ -20,6 +20,17 @@ const sanitizeMongoQuery = (req, res, next) => {
     if (req.params) cleanObject(req.params);
 
     next();
+};
+
+const escapeRegExp = (str = '') => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const isSafeRedirectUrl = (url) => {
+    if (!url || typeof url !== 'string') return false;
+    const trimmed = url.trim();
+    if (!trimmed.startsWith('/')) return false;
+    if (trimmed.startsWith('//') || trimmed.startsWith('/\\')) return false;
+    if (/[\r\n\0]/.test(trimmed)) return false;
+    return true;
 };
 
 // Password Strength Validator
@@ -40,5 +51,7 @@ const validatePasswordStrength = (password) => {
 
 module.exports = {
     sanitizeMongoQuery,
+    escapeRegExp,
+    isSafeRedirectUrl,
     validatePasswordStrength
 };

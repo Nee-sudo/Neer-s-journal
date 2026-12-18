@@ -1,1 +1,131 @@
-<%- include('request-invitation') %>
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<%- include('partials/head', { title: "Create Account — Neer's Sanctuary" }) %>
+<body class="bg-journalBg text-journalText font-body antialiased selection:bg-journalAccent/25 selection:text-journalText page-fade-in min-h-screen flex flex-col justify-between">
+
+    <%- include('partials/nav') %>
+
+    <main class="max-w-5xl mx-auto px-6 py-14 flex-1 w-full">
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-10 items-center">
+            <!-- Left Sanctuary Intro -->
+            <div class="md:col-span-5 space-y-6">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-500 text-xs font-mono">
+                    <span class="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></span>
+                    MEMBERSHIP REGISTRATION
+                </div>
+                <h1 class="font-display text-3xl md:text-4xl font-extrabold text-journalText leading-tight">
+                    Enter the Private Sanctuary
+                </h1>
+                <p class="text-sm font-reading text-journalMuted leading-relaxed">
+                    Create a free member account to unlock registered-member essays, bookmark stories to your personal library, and purchase individual premium photographs or studio videos.
+                </p>
+
+                <div class="space-y-3 pt-2 text-xs font-mono text-journalMuted">
+                    <div class="flex items-center gap-3">
+                        <span class="w-7 h-7 rounded-lg bg-indigo-500/10 text-indigo-500 flex items-center justify-center shrink-0">
+                            <i class="fas fa-envelope-open-text"></i>
+                        </span>
+                        <span>Email verification required before protected access</span>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span class="w-7 h-7 rounded-lg bg-purple-500/10 text-purple-500 flex items-center justify-center shrink-0">
+                            <i class="fas fa-book-reader"></i>
+                        </span>
+                        <span>Free access to registered-member dispatches</span>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span class="w-7 h-7 rounded-lg bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
+                            <i class="fas fa-lock"></i>
+                        </span>
+                        <span>Individual unlocks stored privately in your dashboard</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Form -->
+            <div class="md:col-span-7">
+                <div class="deckled-card space-y-6 border border-journalAccent/30 shadow-2xl">
+                    <div class="border-b border-journalBorder pb-4 space-y-1">
+                        <h2 class="font-display text-xl font-bold text-journalText m-0">Create Member Account</h2>
+                        <p class="text-[11px] font-mono text-journalMuted uppercase tracking-wider">SECURE PASSPORT AUTHENTICATION</p>
+                    </div>
+
+                    <% if (typeof success !== 'undefined' && success) { %>
+                        <div class="bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 rounded-xl p-4 text-xs space-y-2">
+                            <div class="font-bold flex items-center gap-2"><i class="fas fa-check-circle"></i> Registration Successful</div>
+                            <p class="m-0"><%= success %></p>
+                        </div>
+                    <% } %>
+
+                    <% if (typeof error !== 'undefined' && error) { %>
+                        <div class="bg-red-500/10 border border-red-500/20 text-red-500 rounded-xl p-3.5 text-xs flex items-center gap-2">
+                            <i class="fas fa-exclamation-circle text-sm shrink-0"></i>
+                            <span class="font-semibold"><%= error %></span>
+                        </div>
+                    <% } %>
+
+                    <form action="/signup" method="POST" class="space-y-4">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <% if (typeof returnTo !== 'undefined' && returnTo) { %>
+                            <input type="hidden" name="returnTo" value="<%= returnTo %>">
+                        <% } %>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div class="space-y-1.5">
+                                <label for="username" class="text-xs font-mono font-bold text-journalText uppercase tracking-wider">Username *</label>
+                                <input type="text" id="username" name="username" required minlength="3" maxlength="30"
+                                       value="<%= (formData && formData.username) ? formData.username : '' %>"
+                                       placeholder="e.g. aarav_reads"
+                                       class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 focus:outline-none focus:border-journalAccent text-journalText">
+                            </div>
+                            <div class="space-y-1.5">
+                                <label for="displayName" class="text-xs font-mono font-bold text-journalText uppercase tracking-wider">Display Name</label>
+                                <input type="text" id="displayName" name="displayName" maxlength="80"
+                                       value="<%= (formData && formData.displayName) ? formData.displayName : '' %>"
+                                       placeholder="e.g. Aarav"
+                                       class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 focus:outline-none focus:border-journalAccent text-journalText">
+                            </div>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <label for="email" class="text-xs font-mono font-bold text-journalText uppercase tracking-wider">Email Address *</label>
+                            <input type="email" id="email" name="email" required
+                                   value="<%= (formData && formData.email) ? formData.email : '' %>"
+                                   placeholder="you@example.com"
+                                   class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 focus:outline-none focus:border-journalAccent text-journalText">
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div class="space-y-1.5">
+                                <label for="password" class="text-xs font-mono font-bold text-journalText uppercase tracking-wider">Password *</label>
+                                <input type="password" id="password" name="password" required minlength="8" placeholder="Min 8 chars (letters + numbers)"
+                                       class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 focus:outline-none focus:border-journalAccent text-journalText">
+                            </div>
+                            <div class="space-y-1.5">
+                                <label for="confirmPassword" class="text-xs font-mono font-bold text-journalText uppercase tracking-wider">Confirm Password *</label>
+                                <input type="password" id="confirmPassword" name="confirmPassword" required minlength="8" placeholder="Repeat password"
+                                       class="w-full text-sm bg-journalSurface border border-journalBorder rounded-xl px-4 py-2.5 focus:outline-none focus:border-journalAccent text-journalText">
+                            </div>
+                        </div>
+
+                        <p class="text-[11px] font-mono text-journalMuted">
+                            Password must be at least 8 characters and include both letters and numbers. Creating an account grants Registered Member tier only after email verification; premium content requires individual unlock.
+                        </p>
+
+                        <button type="submit" class="w-full btn-primary py-3.5 rounded-xl font-bold text-sm shadow-lg">
+                            <i class="fas fa-user-plus text-xs"></i> Create Account
+                        </button>
+                    </form>
+
+                    <div class="border-t border-journalBorder pt-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs font-mono text-journalMuted">
+                        <span>Already have an account? <a href="/login<%= (typeof returnTo !== 'undefined' && returnTo) ? ('?returnTo=' + encodeURIComponent(returnTo)) : '' %>" class="text-journalAccent hover:underline font-bold">Sign In</a></span>
+                        <a href="/request-invitation" class="hover:text-journalAccent transition-colors">Request Reader Invitation &rarr;</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <%- include('partials/footer') %>
+</body>
+</html>

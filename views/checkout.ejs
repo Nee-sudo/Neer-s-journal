@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<%- include('partials/head', { title: "Unlock Content — Checkout | Neer's Sanctuary" }) %>
+<body class="bg-journalBg text-journalText font-body antialiased min-h-screen flex flex-col justify-between page-fade-in">
+
+    <%- include('partials/nav') %>
+
+    <main class="max-w-3xl mx-auto px-6 py-14 flex-1 w-full space-y-8">
+        <div class="flex items-center justify-between">
+            <a href="/#gallery" class="text-xs font-mono text-journalMuted hover:text-journalAccent flex items-center gap-1.5">
+                <i class="fas fa-arrow-left"></i> Back to Gallery
+            </a>
+            <% if (demoModeEnabled) { %>
+                <span class="px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-500 text-xs font-mono font-bold uppercase tracking-wider">
+                    <i class="fas fa-flask mr-1"></i> DEMO PAYMENT MODE
+                </span>
+            <% } %>
+        </div>
+
+        <div class="deckled-card p-6 md:p-8 space-y-6 shadow-2xl">
+            <div class="border-b border-journalBorder pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                    <h1 class="font-display text-2xl font-extrabold text-journalText m-0">Purchase Summary</h1>
+                    <p class="text-xs font-mono text-journalMuted uppercase tracking-wider mt-1">SERVER-VERIFIED INDIVIDUAL UNLOCK</p>
+                </div>
+                <div class="text-right">
+                    <div class="text-xs font-mono text-journalMuted">Total Price</div>
+                    <div class="text-2xl font-display font-extrabold text-journalAccent">₹<%= item.price %> <span class="text-xs font-mono text-journalMuted"><%= item.currency %></span></div>
+                </div>
+            </div>
+
+            <!-- Item Preview Summary -->
+            <div class="flex flex-col sm:flex-row gap-5 items-center bg-journalSurfaceSoft border border-journalBorder rounded-2xl p-4">
+                <div class="w-full sm:w-40 h-28 rounded-xl overflow-hidden bg-slate-950 shrink-0 relative">
+                    <img src="<%= item.previewUrl %>" alt="<%= item.title %> preview" class="w-full h-full object-cover blur-md scale-110">
+                    <div class="absolute inset-0 bg-black/40 flex items-center justify-center text-white">
+                        <i class="fas fa-lock"></i>
+                    </div>
+                </div>
+                <div class="space-y-1.5 flex-1">
+                    <span class="text-[10px] font-mono uppercase tracking-wider text-journalAccent font-bold"><%= item.category %> • <%= item.contentType %></span>
+                    <h2 class="font-display text-lg font-bold text-journalText m-0"><%= item.title %></h2>
+                    <p class="text-xs font-reading text-journalMuted m-0"><%= item.description %></p>
+                </div>
+            </div>
+
+            <% if (demoModeEnabled) { %>
+                <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-4 text-xs space-y-1.5">
+                    <div class="font-mono font-bold text-amber-500 flex items-center gap-2">
+                        <i class="fas fa-info-circle"></i> DEMO MODE NOTICE — SIMULATED TRANSACTION ONLY
+                    </div>
+                    <p class="text-journalMuted font-reading m-0">
+                        This checkout runs in <strong>Demo Payment Mode</strong>. No real money is charged and no card, UPI PIN, or banking credentials are collected. You can test both successful unlocking and simulated payment failure below.
+                    </p>
+                </div>
+            <% } %>
+
+            <div id="checkoutStatusBox" class="hidden rounded-2xl p-4 text-xs font-mono"></div>
+
+            <div class="space-y-3 pt-2">
+                <% if (demoModeEnabled) { %>
+                    <button id="demoPurchaseBtn" type="button" onclick="runDemoCheckout('success')"
+                            class="w-full btn-primary py-3.5 rounded-xl font-bold text-sm shadow-lg">
+                        <i class="fas fa-check-circle"></i> Purchase &amp; Unlock (Demo Success) — ₹<%= item.price %>
+                    </button>
+
+                    <button id="demoFailBtn" type="button" onclick="runDemoCheckout('failure')"
+                            class="w-full btn-danger py-3 rounded-xl font-bold text-xs">
+                        <i class="fas fa-times-circle"></i> Simulate Failed Transaction (Demo Failure)
+                    </button>
+                <% } %>
+
+                <% if (razorpayConfigured) { %>
+                    <button id="razorpayBtn" type="button" onclick="startRazorpayCheckout()"
+                            class="w-full btn-secondary py-3.5 rounded-xl font-bold text-sm">
+                        <i class="fas fa-shield-alt text-indigo-500"></i> Pay with Razorpay (₹<%= item.price %>)
+                    </button>
+                <% } else { %>
+                    <div class="text-center text-[11px] font-mono text-journalMuted pt-2">
+                        Live Razorpay payments activate automatically when <code class="px-1.5 py-0.5 rounded bg-journalSurfaceSoft">RAZORPAY_KEY_ID</code> &amp; <code class="px-1.5 py-0.5 rounded bg-journalSurfaceSoft">RAZORPAY_KEY_SECRET</code> are configured.
+                    </div>
+                <% } %>
+            </div>
+        </div>
+    </main>
+
+    <%- include('partials/footer') %>
+
+    <script>
+        const csrfToken = '<%= csrfToken %>';
+        const contentId = '<%= item._id %>';
+        let idempotencyKey = '<%= idempotencyKey %>';
+
+        function setStatus(type, msg) {
+            const box = document.getElementById('checkoutStatusBox');
+            box.classList.remove('hidden', 'bg-emerald-500/10', 'text-emerald-500', 'border-emerald-500/30', 'bg-red-500/10', 'text-red-500', 'border-red-500/30', 'bg-indigo-500/10', 'text-indigo-500');
+            if (type === 'success') {
+                box.className = 'rounded-2xl p-4 text-xs font-mono bg-emerald-500/10 text-emerald-500 border border-emerald-500/30';
+            } else if (type === 'error') {
+                box.className = 'rounded-2xl p-4 text-xs font-mono bg-red-500/10 text-red-500 border border-red-500/30';
+            } else {
+                box.className = 'rounded-2xl p-4 text-xs font-mono bg-indigo-500/10 text-indigo-500 border border-indigo-500/30';
+            }
+            box.textContent = msg;
+        }
+
+        async function runDemoCheckout(outcome) {
+            const btnSuccess = document.getElementById('demoPurchaseBtn');
+            const btnFail = document.getElementById('demoFailBtn');
+            if (btnSuccess) btnSuccess.disabled = true;
+            if (btnFail) btnFail.disabled = true;
+
+            try {
+                setStatus('info', 'Initiating server-side demo order...');
+                // Generate fresh idempotency key if previous transaction failed
+                const initRes = await fetch('/api/checkout/initiate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'CSRF-Token': csrfToken },
+                    body: JSON.stringify({ contentId, provider: 'demo', idempotencyKey })
+                });
+                const initData = await initRes.json();
+                if (!initRes.ok) {
+                    throw new Error(initData.error || 'Checkout initiation failed.');
+                }
+
+                setStatus('info', `Verifying demo transaction (${initData.transactionReference})...`);
+                const completeRes = await fetch('/api/checkout/demo/complete', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'CSRF-Token': csrfToken },
+                    body: JSON.stringify({
+                        transactionId: initData.transactionId,
+                        outcome,
+                        failureReason: outcome === 'failure' ? 'Simulated bank decline in Demo Mode' : ''
+                    })
+                });
+                const completeData = await completeRes.json();
+
+                if (!completeRes.ok || completeData.status === 'failed') {
+                    idempotencyKey = `chk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+                    throw new Error(completeData.error || 'Simulated payment failed.');
+                }
+
+                setStatus('success', `DEMO PURCHASE VERIFIED (${completeData.transactionReference}). Unlocking content...`);
+                setTimeout(() => {
+                    window.location.href = completeData.contentUrl || `/content/${contentId}`;
+                }, 900);
+            } catch (err) {
+                setStatus('error', err.message);
+                if (btnSuccess) btnSuccess.disabled = false;
+                if (btnFail) btnFail.disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>

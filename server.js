@@ -1,4 +1,5 @@
 const express = require('express');
+const fs = require('fs');
 const ejs = require('ejs');
 const path = require('path');
 const mongoose = require('mongoose');
@@ -23,16 +24,35 @@ const Entry = require('./models/entry.js');
 const AuditLog = require('./models/auditLog');
 const InvitationRequest = require('./models/invitationRequest');
 const emailService = require('./services/emailService');
-const { Skill, Project, Study, Deadline, Activity } = require('./models/adminData');
+const {
+    Skill,
+    Project,
+    Study,
+    Deadline,
+    Activity,
+    LanguageProgress,
+    ProductivityLog
+} = require('./models/adminData');
 
 const { PERMISSIONS, ALL_PERMISSIONS, ROLES, DEFAULT_ROLE_PERMISSIONS } = require('./config/permissions');
-const { isAuthenticated, checkAccountStatus, authorize, logAuditAction, parseUserAgent } = require('./middleware/auth');
-const { sanitizeMongoQuery, validatePasswordStrength } = require('./middleware/security');
+const { isAuthenticated, requireVerifiedEmail, checkAccountStatus, authorize, logAuditAction, parseUserAgent } = require('./middleware/auth');
+const { sanitizeMongoQuery, escapeRegExp, validatePasswordStrength } = require('./middleware/security');
+const { installInMemoryAdapter, getMemoryCollection, enrichMockUser } = require('./services/inMemoryAdapter');
+const { seedDemoSanctuaryData } = require('./services/demoSeeder');
+const paymentService = require('./services/paymentService');
+
+const createAuthRouter = require('./routes/authRoutes');
+const createContentRouter = require('./routes/contentRoutes');
+const createCheckoutRouter = require('./routes/checkoutRoutes');
+const createDashboardRouter = require('./routes/dashboardRoutes');
+const createAdminContentRouter = require('./routes/adminContentRoutes');
 
 // MongoDB Connection and Offline/Mock Fallback Configuration
 mongoose.set('bufferCommands', false); // fail fast
 
-const mongoURI = process.env.MONGO_URI;
+const mongoURI = (process.env.NODE_ENV === 'test')
+    ? (process.env.TEST_MONGO_URI || '')
+    : process.env.MONGO_URI;
 let useInMemory = !mongoURI;
 
 const seedData = async () => {
@@ -43,17 +63,27 @@ const seedData = async () => {
         let neer = await User.findOne({ username: 'neer_7007' });
         if (!neer) {
             console.log('[Seeder] Registering default super admin user: neer_7007');
-            User.register(new User({
-                username: 'neer_7007',
-                email: 'neer_7007@neersjournal.local',
-                isAdmin: true,
-                role: ROLES.SUPER_ADMIN,
-                status: 'Active',
-                permissions: ALL_PERMISSIONS,
-                approvedAt: new Date()
-            }), 'neer_7007', (err, user) => {
-                if (err) console.error('[Seeder] Error registering seeded admin:', err);
-                else console.log('[Seeder] Successfully registered SuperAdmin neer_7007');
+            neer = await new Promise((resolve) => {
+                User.register(new User({
+                    username: 'neer_7007',
+                    email: 'neer_7007@neersjournal.local',
+                    displayName: 'Neeraj Chauhan',
+                    isAdmin: true,
+                    role: ROLES.SUPER_ADMIN,
+                    status: 'Active',
+                    emailVerified: true,
+                    membershipTier: 'premium',
+                    permissions: ALL_PERMISSIONS,
+                    approvedAt: new Date()
+                }), 'neer_7007', (err, user) => {
+                    if (err) {
+                        console.error('[Seeder] Error registering seeded admin:', err);
+                        resolve(null);
+                    } else {
+                        console.log('[Seeder] Successfully registered SuperAdmin neer_7007');
+                        resolve(user);
+                    }
+                });
             });
         } else {
             let updated = false;
@@ -61,6 +91,8 @@ const seedData = async () => {
             if (neer.role !== ROLES.SUPER_ADMIN) { neer.role = ROLES.SUPER_ADMIN; updated = true; }
             if (neer.status !== 'Active') { neer.status = 'Active'; updated = true; }
             if (!neer.email) { neer.email = 'neer_7007@neersjournal.local'; updated = true; }
+            if (neer.emailVerified !== true) { neer.emailVerified = true; updated = true; }
+            if (!neer.membershipTier) { neer.membershipTier = 'premium'; updated = true; }
             if (!neer.permissions || neer.permissions.length === 0) { neer.permissions = ALL_PERMISSIONS; updated = true; }
             if (updated) {
                 await neer.save();
@@ -73,13 +105,20 @@ const seedData = async () => {
         for (const adminUser of legacyAdmins) {
             adminUser.role = ROLES.SUPER_ADMIN;
             adminUser.status = 'Active';
+            adminUser.emailVerified = true;
             adminUser.permissions = ALL_PERMISSIONS;
             await adminUser.save();
             console.log(`[Seeder] Migrated legacy admin ${adminUser.username} to SuperAdmin.`);
         }
 
-        // 3. Migrate users without emails or roles
-        const usersToUpdate = await User.find({ $or: [{ email: { $exists: false } }, { role: { $exists: false } }] });
+        // 3. Migrate users without emails, roles, or emailVerified flags (backward compatible)
+        const usersToUpdate = await User.find({
+            $or: [
+                { email: { $exists: false } },
+                { role: { $exists: false } },
+                { emailVerified: { $exists: false } }
+            ]
+        });
         for (const u of usersToUpdate) {
             if (!u.email) {
                 u.email = `${u.username}@example.com`;
@@ -88,6 +127,8 @@ const seedData = async () => {
             }
             if (!u.role) u.role = u.isAdmin ? ROLES.SUPER_ADMIN : ROLES.USER;
             if (!u.status) u.status = 'Active';
+            if (typeof u.emailVerified !== 'boolean') u.emailVerified = true;
+            if (!u.membershipTier) u.membershipTier = u.isAdmin ? 'premium' : 'registered';
             await u.save();
             console.log(`[Seeder] Migrated user ${u.username} schema fields.`);
         }
@@ -143,9 +184,26 @@ const seedData = async () => {
         if (activityCount === 0) {
             console.log('[Seeder] Seeding default activity status...');
             await Activity.create({
+                title: "What I'm Focusing On Right Now",
+                tag: 'System Design',
                 text: "I'm primarily focused on optimizing backend architecture for resilient apps, diving deep into indexing strategies, query planning, connection pooling, and secure cookie schemas."
             });
         }
+
+        // 8b. Seed Languages if empty (consolidated single entry per language)
+        const langCount = (await LanguageProgress.find({})).length;
+        if (langCount === 0) {
+            console.log('[Seeder] Seeding default languages...');
+            await LanguageProgress.insertMany([
+                { name: 'Hindi', flagCode: 'in', proficiency: 'Native / Fluent', learningStatus: 'Native', progress: 100, description: 'Mother tongue and primary spoken language.' },
+                { name: 'English', flagCode: 'gb', proficiency: 'Fluent / Professional', learningStatus: 'Fluent', progress: 95, description: 'Technical writing, engineering, and daily communication.' },
+                { name: 'Russian', flagCode: 'ru', proficiency: 'Intermediate / Conversational', learningStatus: 'Currently Learning', progress: 65, description: 'Conversational practice, reading Cyrillic, and vocabulary growth.' }
+            ]);
+        }
+
+        // 9. Seed Demonstration Sanctuary Content & Sample Demo Purchase History
+        await seedDemoSanctuaryData(neer);
+
         console.log('[Seeder] Database seeding and migration completed.');
     } catch (err) {
         console.error('[Seeder] Seeding error:', err);
@@ -153,7 +211,7 @@ const seedData = async () => {
 };
 
 if (mongoURI) {
-    mongoose.connect(mongoURI, { useNewUrlParser: true, useUnifiedTopology: true })
+    mongoose.connect(mongoURI)
         .then(() => {
             console.log('Connected to MongoDB');
             seedData();
@@ -165,7 +223,9 @@ if (mongoURI) {
             seedData();
         });
 } else {
-    console.warn('MONGO_URI is not set. Running in offline/mock mode.');
+    if (process.env.NODE_ENV !== 'test') {
+        console.warn('MONGO_URI is not set. Running in offline/mock mode.');
+    }
     seedData();
 }
 
@@ -205,251 +265,30 @@ const messageSchema = new mongoose.Schema({
 });
 const Message = mongoose.model('Message', messageSchema);
 
-// In-Memory Data Fallback Store
-const inMemoryData = {};
-
-function getMemoryCollection(modelName) {
-    if (!inMemoryData[modelName]) {
-        inMemoryData[modelName] = [];
-        if (modelName === 'Idol') {
-            inMemoryData[modelName] = [
-                { _id: new mongoose.Types.ObjectId(), name: "Steve Jobs", quote: "The only way to do great work is to love what you do.", image: "/img/zuck.jpg" },
-                { _id: new mongoose.Types.ObjectId(), name: "Ratan Tata", quote: "I don't believe in taking right decisions. I take decisions and then make them right.", image: "/img/ratan.jpg" }
-            ];
-        } else if (modelName === 'Journal') {
-            inMemoryData[modelName] = [
-                { _id: new mongoose.Types.ObjectId(), title: "First Entry", content: "Welcome to Neer's Journal!", headingColor: "#333333", contentColor: "#555555", boxColor: "#f3f4f6", mood: "Happy", tags: ["welcome"], createdAt: new Date() }
-            ];
-        } else if (modelName === 'NeersFriend') {
-            inMemoryData[modelName] = [
-                { _id: new mongoose.Types.ObjectId(), name: "Alice", jobCategory: "Software Engineer", country: "USA", profilePicture: "/img/user.png", gender: "Female", personality: "INFJ", joinDate: new Date(), thoughts: "Offline testing is great!" }
-            ];
-        } else if (modelName === 'Skill') {
-            inMemoryData[modelName] = [
-                { _id: new mongoose.Types.ObjectId(), name: 'Python from GeeksforGeeks', desc: 'Mastering fundamental algorithms, deep data structures, and asynchronous libraries.', progress: 85, icon: 'fa-python' },
-                { _id: new mongoose.Types.ObjectId(), name: 'Video Editing', desc: 'Exploring cinematic flow, color-grading tables, and narrative timing in Premiere & DaVinci.', progress: 70, icon: 'fa-video' },
-                { _id: new mongoose.Types.ObjectId(), name: 'Video Shooting', desc: 'Practicing structural lighting setup, depth-of-field manipulation, and manual camera rigs.', progress: 60, icon: 'fa-camera' }
-            ];
-        } else if (modelName === 'Project') {
-            inMemoryData[modelName] = [
-                { _id: new mongoose.Types.ObjectId(), title: 'AI Knowledge Base', desc: 'A custom web interface designed to dynamically aggregate and suggest learning resources based on interactive student feedback.', progress: 30, date: new Date('2026-03-15'), icon: 'fa-laptop-code' },
-                { _id: new mongoose.Types.ObjectId(), title: 'Global Cultural Exchange', desc: 'An interactive community portal promoting direct international dialogues, native speech coaching, and cultural bridges.', progress: 20, date: new Date('2026-08-30'), icon: 'fa-globe-americas' },
-                { _id: new mongoose.Types.ObjectId(), title: 'Conversational DM Bot', desc: 'An automated intelligence tool structured to parse, categorize, and respond gracefully to social media messages.', progress: 80, date: new Date('2026-01-31'), icon: 'fa-robot' }
-            ];
-        } else if (modelName === 'Study') {
-            inMemoryData[modelName] = [
-                { _id: new mongoose.Types.ObjectId(), topic: 'Advanced Algorithms', status: 'In Progress' },
-                { _id: new mongoose.Types.ObjectId(), topic: 'Distributed Systems', status: 'Starting Soon' },
-                { _id: new mongoose.Types.ObjectId(), topic: 'Design Patterns', status: 'Revisiting' },
-                { _id: new mongoose.Types.ObjectId(), topic: 'UI/UX Editorial Design', status: 'Ongoing Study' }
-            ];
-        } else if (modelName === 'Deadline') {
-            inMemoryData[modelName] = [
-                { _id: new mongoose.Types.ObjectId(), task: 'Portfolio v2 Launch', date: new Date('2025-09-15') },
-                { _id: new mongoose.Types.ObjectId(), task: 'Bug Fix Sprint End', date: new Date('2025-08-20') },
-                { _id: new mongoose.Types.ObjectId(), task: 'New Feature Pitch', date: new Date('2025-10-05') },
-                { _id: new mongoose.Types.ObjectId(), task: 'Data Analysis Report', date: new Date('2025-11-10') }
-            ];
-        } else if (modelName === 'Activity') {
-            inMemoryData[modelName] = [
-                { _id: new mongoose.Types.ObjectId(), text: "I'm primarily focused on optimizing backend architecture for resilient apps, diving deep into indexing strategies, query planning, connection pooling, and secure cookie schemas." }
-            ];
-        } else if (modelName === 'JournalUser') {
-            inMemoryData[modelName] = [
-                {
-                    _id: new mongoose.Types.ObjectId(),
-                    username: 'neer_7007',
-                    email: 'neer_7007@neersjournal.local',
-                    password: 'neer_7007',
-                    isAdmin: true,
-                    role: ROLES.SUPER_ADMIN,
-                    status: 'Active',
-                    permissions: ALL_PERMISSIONS,
-                    hasPermission: function(perm) { return true; },
-                    getEffectivePermissions: function() { return ALL_PERMISSIONS; }
-                }
-            ];
-        } else if (modelName === 'AuditLog') {
-            inMemoryData[modelName] = [];
-        }
-    }
-    return inMemoryData[modelName];
-}
-
-// Attach helper functions to mock user objects
-function enrichMockUser(u) {
-    if (!u) return u;
-    if (!u.role) u.role = u.isAdmin ? ROLES.SUPER_ADMIN : ROLES.USER;
-    if (!u.status) u.status = 'Active';
-    if (!u.permissions) u.permissions = u.isAdmin ? ALL_PERMISSIONS : [];
-    u.hasPermission = function(perm) {
-        if (this.accountLocked && this.lockUntil && this.lockUntil > new Date()) return false;
-        if (this.status !== 'Active') return false;
-        if (this.role === ROLES.SUPER_ADMIN || this.isAdmin) return true;
-        if (Array.isArray(this.permissions) && this.permissions.includes(perm)) return true;
-        const roleDefaultPerms = DEFAULT_ROLE_PERMISSIONS[this.role] || [];
-        return roleDefaultPerms.includes(perm);
-    };
-    u.getEffectivePermissions = function() {
-        if (this.role === ROLES.SUPER_ADMIN || this.isAdmin) return ALL_PERMISSIONS;
-        const roleDefaultPerms = DEFAULT_ROLE_PERMISSIONS[this.role] || [];
-        const customPerms = Array.isArray(this.permissions) ? this.permissions : [];
-        return Array.from(new Set([...roleDefaultPerms, ...customPerms]));
-    };
-    return u;
-}
-
-// Patch Query.prototype.exec for mock mode
-const originalExec = mongoose.Query.prototype.exec;
-mongoose.Query.prototype.exec = async function(op, callback) {
-    if (useInMemory || mongoose.connection.readyState !== 1) {
-        const modelName = this.model.modelName;
-        const opType = this.op;
-        const filter = this.getFilter() || {};
-        const update = this.getUpdate();
-        
-        const collection = getMemoryCollection(modelName);
-        
-        if (opType === 'find') {
-            let results = collection.filter(item => {
-                for (let key in filter) {
-                    if (filter[key] instanceof RegExp) {
-                        if (!filter[key].test(item[key])) return false;
-                    } else if (filter[key] !== undefined) {
-                        if (String(item[key]) !== String(filter[key])) return false;
-                    }
-                }
-                return true;
-            });
-            if (modelName === 'JournalUser') {
-                results = results.map(enrichMockUser);
-            }
-            return results;
-        }
-        
-        if (opType === 'findOne' || opType === 'findById') {
-            let item = collection.find(item => {
-                if (filter._id) return String(item._id) === String(filter._id);
-                for (let key in filter) {
-                    if (filter[key] instanceof RegExp) {
-                        if (!filter[key].test(item[key])) return false;
-                    } else if (String(item[key]) !== String(filter[key])) return false;
-                }
-                return true;
-            }) || null;
-
-            if (modelName === 'JournalUser' && item) {
-                item = enrichMockUser(item);
-            }
-            return item;
-        }
-        
-        if (opType === 'findOneAndDelete' || opType === 'findByIdAndDelete') {
-            const index = collection.findIndex(item => String(item._id) === String(filter._id));
-            if (index !== -1) {
-                return collection.splice(index, 1)[0];
-            }
-            return null;
-        }
-        
-        if (opType === 'findOneAndUpdate' || opType === 'findByIdAndUpdate') {
-            const index = collection.findIndex(item => String(item._id) === String(filter._id));
-            if (index !== -1) {
-                if (update) {
-                    if (update.$set) Object.assign(collection[index], update.$set);
-                    else Object.assign(collection[index], update);
-                }
-                return collection[index];
-            }
-            return null;
-        }
-        
-        return [];
-    }
-    return originalExec.apply(this, arguments);
-};
-
-// Patch Model.prototype.save
-const originalSave = mongoose.Model.prototype.save;
-mongoose.Model.prototype.save = async function() {
-    if (useInMemory || mongoose.connection.readyState !== 1) {
-        const modelName = this.constructor.modelName;
-        const collection = getMemoryCollection(modelName);
-        
-        if (!this._id) this._id = new mongoose.Types.ObjectId();
-        
-        const existingIndex = collection.findIndex(item => String(item._id) === String(this._id));
-        const obj = this.toObject ? this.toObject() : this;
-        if (existingIndex !== -1) {
-            collection[existingIndex] = obj;
-        } else {
-            collection.push(obj);
-        }
-        return this;
-    }
-    return originalSave.apply(this, arguments);
-};
-
-// Patch Model.deleteMany and Model.insertMany
-const originalDeleteMany = mongoose.Model.deleteMany;
-mongoose.Model.deleteMany = async function(filter) {
-    if (useInMemory || mongoose.connection.readyState !== 1) {
-        const collection = getMemoryCollection(this.modelName);
-        collection.length = 0;
-        return { deletedCount: 0 };
-    }
-    return originalDeleteMany.apply(this, arguments);
-};
-
-const originalInsertMany = mongoose.Model.insertMany;
-mongoose.Model.insertMany = async function(docs) {
-    if (useInMemory || mongoose.connection.readyState !== 1) {
-        const collection = getMemoryCollection(this.modelName);
-        const addedDocs = docs.map(d => {
-            const doc = d instanceof mongoose.Model ? d.toObject() : d;
-            if (!doc._id) doc._id = new mongoose.Types.ObjectId();
-            collection.push(doc);
-            return doc;
-        });
-        return addedDocs;
-    }
-    return originalInsertMany.apply(this, arguments);
-};
-
-// Passport local-mongoose mock fallback
-const originalRegister = User.register;
-User.register = function(user, password, cb) {
-    if (useInMemory || mongoose.connection.readyState !== 1) {
-        console.log(`[Mock Auth] Registering user in-memory:`, user.username);
-        const collection = getMemoryCollection('JournalUser');
-        const existing = collection.find(u => u.username === user.username);
-        if (existing) return cb(new Error('User already exists'));
-        
-        user._id = new mongoose.Types.ObjectId();
-        user.password = password;
-        if (!user.role) user.role = user.isAdmin ? ROLES.SUPER_ADMIN : ROLES.USER;
-        if (!user.status) user.status = 'Active';
-        if (!user.permissions) user.permissions = user.isAdmin ? ALL_PERMISSIONS : [];
-        enrichMockUser(user);
-        
-        collection.push(user);
-        return cb(null, user);
-    }
-    return originalRegister.apply(this, arguments);
-};
+// Install clean in-memory fallback adapter when MongoDB is offline/test
+installInMemoryAdapter(User, () => useInMemory || mongoose.connection.readyState !== 1);
 
 // Initialize Express
 const app = express();
 app.set('trust proxy', 1);
 
 app.use(helmet({
-    contentSecurityPolicy: false, // Disable default restrictive CSP to preserve EJS & FontAwesome scripts
+    contentSecurityPolicy: false, // Preserve existing EJS & FontAwesome scripts
     crossOriginEmbedderPolicy: false
 }));
 
-app.use((req, res, next) => {
-    req.headers['x-forwarded-proto'] = 'https';
-    next();
+// Payment provider webhook must receive exact raw JSON body before express.json() & CSRF
+app.post('/api/payments/razorpay/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+    try {
+        const signature = req.headers['x-razorpay-signature'];
+        const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : JSON.stringify(req.body || {});
+        const payload = rawBody ? JSON.parse(rawBody) : {};
+        const result = await paymentService.handleRazorpayWebhook({ rawBody, signature, payload });
+        return res.status(200).json(result);
+    } catch (err) {
+        const status = err.statusCode || 500;
+        return res.status(status).json({ error: err.message || 'Webhook processing error.' });
+    }
 });
 
 app.use(express.urlencoded({ extended: true }));
@@ -459,7 +298,7 @@ app.use(sanitizeMongoQuery);
 let sessionStore;
 if (mongoURI && !useInMemory) {
     sessionStore = MongoStore.create({ mongoUrl: mongoURI });
-} else {
+} else if (process.env.NODE_ENV !== 'test') {
     console.warn('Using in-memory session store fallback.');
 }
 
@@ -470,7 +309,7 @@ app.use(session({
     store: sessionStore,
     cookie: {
         secure: process.env.NODE_ENV === 'production',
-        sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+        sameSite: 'lax',
         httpOnly: true,
         maxAge: 24 * 60 * 60 * 1000
     }
@@ -480,15 +319,17 @@ app.use(passport.session());
 app.use(checkAccountStatus);
 
 app.use(cors({
-    origin: ["http://localhost:4000", "https://neersjournal.vercel.app", "https://neersjournal.up.railway.app", "https://neer-s-journal.onrender.com"],
+    origin: ["http://localhost:3000", "http://localhost:4000", "https://neersjournal.vercel.app", "https://neersjournal.up.railway.app", "https://neer-s-journal.onrender.com"],
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     credentials: true
 }));
 
-// Transparent CSRF token provider
-app.use((req, res, next) => {
-    req.csrfToken = () => 'mock-csrf-token';
-    next();
+// Real CSRF Protection (session-backed via csurf)
+const csrfProtection = csurf();
+app.use(csrfProtection);
+
+app.get('/api/csrf-token', (req, res) => {
+    res.json({ csrfToken: req.csrfToken() });
 });
 
 // Rate Limiters
@@ -518,27 +359,13 @@ passport.use(new LocalStrategy({ usernameField: 'username', passwordField: 'pass
                 (u.username && u.username.toLowerCase() === queryVal.toLowerCase()) || 
                 (u.email && u.email.toLowerCase() === queryVal.toLowerCase())
             );
-            
+
             if (!user) {
-                const isSuper = queryVal === 'neer_7007';
-                user = {
-                    _id: new mongoose.Types.ObjectId(),
-                    username: queryVal,
-                    email: queryVal.includes('@') ? queryVal : `${queryVal}@example.com`,
-                    password: passwordInput,
-                    isAdmin: isSuper,
-                    role: isSuper ? ROLES.SUPER_ADMIN : ROLES.USER,
-                    status: 'Active',
-                    permissions: isSuper ? ALL_PERMISSIONS : [],
-                    failedLoginAttempts: 0,
-                    accountLocked: false
-                };
-                enrichMockUser(user);
-                collection.push(user);
-                console.log(`[Mock Auth] Auto-registered user:`, queryVal);
-            } else {
-                enrichMockUser(user);
+                await logAuditAction(req, 'LOGIN_FAILED_UNKNOWN_USER', queryVal, null, null, 'FAILURE');
+                return done(null, false, { message: 'Invalid username or password' });
             }
+
+            enrichMockUser(user);
 
             // Check lock status
             if (user.accountLocked && user.lockUntil && new Date() < new Date(user.lockUntil)) {
@@ -546,12 +373,27 @@ passport.use(new LocalStrategy({ usernameField: 'username', passwordField: 'pass
                 return done(null, false, { message: 'Account locked due to repeated failed login attempts. Try again later.' });
             }
 
-            if (user.password === passwordInput) {
+            user.authenticate(passwordInput, async (authErr, authenticatedUser) => {
+                if (authErr) return done(authErr);
+                if (!authenticatedUser) {
+                    user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
+                    if (user.failedLoginAttempts >= 5) {
+                        user.accountLocked = true;
+                        user.lockUntil = new Date(Date.now() + 15 * 60 * 1000);
+                        await user.save();
+                        await logAuditAction(req, 'LOGIN_LOCKED', user.username, null, { attempts: user.failedLoginAttempts }, 'BLOCKED');
+                        return done(null, false, { message: 'Account locked due to 5 consecutive failed login attempts.' });
+                    }
+                    await user.save();
+                    await logAuditAction(req, 'LOGIN_FAILED', user.username, null, { attempts: user.failedLoginAttempts }, 'FAILURE');
+                    return done(null, false, { message: 'Invalid username or password' });
+                }
+
                 user.failedLoginAttempts = 0;
                 user.lastLogin = new Date();
                 user.accountLocked = false;
-                
-                // Record session
+                user.lockUntil = undefined;
+
                 if (!Array.isArray(user.activeSessions)) user.activeSessions = [];
                 const { browser, os } = parseUserAgent(req.headers ? req.headers['user-agent'] : '');
                 user.activeSessions.push({
@@ -563,21 +405,11 @@ passport.use(new LocalStrategy({ usernameField: 'username', passwordField: 'pass
                     lastActivity: new Date()
                 });
 
+                await user.save();
                 await logAuditAction(req, 'LOGIN_SUCCESS', user.username, null, { role: user.role }, 'SUCCESS');
                 return done(null, user);
-            } else {
-                user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
-                if (user.failedLoginAttempts >= 5) {
-                    user.accountLocked = true;
-                    user.lockUntil = new Date(Date.now() + 15 * 60 * 1000); // 15 min lock
-                    await logAuditAction(req, 'LOGIN_LOCKED', user.username, null, { attempts: user.failedLoginAttempts }, 'BLOCKED');
-                    return done(null, false, { message: 'Account locked due to 5 consecutive failed login attempts.' });
-                }
-                await logAuditAction(req, 'LOGIN_FAILED', user.username, null, { attempts: user.failedLoginAttempts }, 'FAILURE');
-                return done(null, false, { message: 'Invalid username or password' });
-            }
+            });
         } else {
-            const escapeRegExp = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
             const user = await User.findOne({
                 $or: [
                     { username: new RegExp(`^${escapeRegExp(queryVal)}$`, 'i') },
@@ -596,7 +428,7 @@ passport.use(new LocalStrategy({ usernameField: 'username', passwordField: 'pass
                 return done(null, false, { message: 'Account locked due to repeated failed login attempts.' });
             }
 
-            user.authenticate(passwordInput, async (err, authenticatedUser, passwordErr) => {
+            user.authenticate(passwordInput, async (err, authenticatedUser) => {
                 if (err) return done(err);
                 if (!authenticatedUser) {
                     user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
@@ -648,13 +480,11 @@ passport.deserializeUser(async (id, done) => {
     try {
         if (useInMemory || mongoose.connection.readyState !== 1) {
             const collection = getMemoryCollection('JournalUser');
-            let user = collection.find(u => 
+            const user = collection.find(u => 
                 (u.username && u.username.toLowerCase() === String(id).toLowerCase()) ||
                 (u._id && String(u._id) === String(id))
             );
-            if (!user) {
-                user = { _id: new mongoose.Types.ObjectId(), username: id, isAdmin: id === 'neer_7007' };
-            }
+            if (!user) return done(null, false);
             return done(null, enrichMockUser(user));
         } else {
             const user = await User.findOne({
@@ -668,28 +498,33 @@ passport.deserializeUser(async (id, done) => {
                 const userById = await User.findById(id);
                 if (userById) return done(null, userById);
             }
-            return done(null, { username: id, isAdmin: id === 'neer_7007', role: ROLES.SUPER_ADMIN, status: 'Active', permissions: ALL_PERMISSIONS });
+            return done(null, false);
         }
     } catch (err) {
         return done(err);
     }
 });
 
-// View Engine
+// View Engine & Restricted Public Asset Serving (never expose views/*.ejs or private_storage/)
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
-app.use(express.static(path.join(__dirname, 'views')));
+app.use('/css', express.static(path.join(__dirname, 'views', 'css'), { dotfiles: 'deny' }));
+app.use('/img', express.static(path.join(__dirname, 'views', 'img'), { dotfiles: 'deny' }));
 
-// Global Template Middleware for Auth & Permissions State
+// Global Template Middleware for Auth, CSRF & Permissions State
 app.use((req, res, next) => {
+    res.locals.csrfToken = req.csrfToken ? req.csrfToken() : '';
     if (req.user) {
         res.locals.user = req.user;
         res.locals.currentUser = {
             _id: req.user._id,
             username: req.user.username,
+            displayName: req.user.displayName || req.user.username,
             email: req.user.email,
             role: req.user.role || ROLES.VISITOR,
-            status: req.user.status || 'Active'
+            status: req.user.status || 'Active',
+            emailVerified: Boolean(req.user.emailVerified),
+            membershipTier: req.user.membershipTier || 'registered'
         };
         const isSuperOrAdmin = Boolean(
             req.user.isAdmin || 
@@ -699,11 +534,39 @@ app.use((req, res, next) => {
         );
         const hasWrite = typeof req.user.hasPermission === 'function' ? req.user.hasPermission(PERMISSIONS.JOURNAL_WRITE) : false;
         res.locals.canWrite = Boolean(isSuperOrAdmin || hasWrite);
+        res.locals.isAdminNav = Boolean(
+            req.user.isAdmin ||
+            [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.EDITOR, ROLES.CONTENT_MANAGER, ROLES.MODERATOR, ROLES.ANALYTICS, ROLES.SUPPORT, ROLES.READ_ONLY].includes(req.user.role)
+        );
+        res.locals.isAuthenticated = Boolean(req.isAuthenticated && req.isAuthenticated());
     } else {
         res.locals.user = null;
         res.locals.currentUser = null;
         res.locals.canWrite = false;
+        res.locals.isAdminNav = false;
+        res.locals.isAuthenticated = false;
     }
+
+    const reqPath = req.path || '/';
+    res.locals.currentPath = reqPath;
+    if (reqPath === '/') res.locals.activeNav = 'landing';
+    else if (reqPath === '/home') res.locals.activeNav = 'home';
+    else if (reqPath.startsWith('/diary') || reqPath.startsWith('/journal')) res.locals.activeNav = 'journal';
+    else if (reqPath.startsWith('/projects')) res.locals.activeNav = 'projects';
+    else if (reqPath.startsWith('/friendslist') || reqPath.startsWith('/friends-form')) res.locals.activeNav = 'friends';
+    else if (reqPath.startsWith('/idols')) res.locals.activeNav = 'inspirations';
+    else if (reqPath.startsWith('/hustle')) res.locals.activeNav = 'hustle';
+    else if (reqPath.startsWith('/contact') || reqPath.startsWith('/anon-message')) res.locals.activeNav = 'contact';
+    else if (reqPath.startsWith('/search')) res.locals.activeNav = 'search';
+    else if (reqPath.startsWith('/dashboard') || reqPath.startsWith('/account')) res.locals.activeNav = 'dashboard';
+    else if (reqPath.startsWith('/content') || reqPath.startsWith('/checkout')) res.locals.activeNav = 'gallery';
+    else if (reqPath.startsWith('/admin')) res.locals.activeNav = 'admin';
+    else if (reqPath.startsWith('/login')) res.locals.activeNav = 'login';
+    else if (reqPath.startsWith('/signup') || reqPath.startsWith('/register') || reqPath.startsWith('/request-invitation')) res.locals.activeNav = 'signup';
+    else if (reqPath.startsWith('/reset-password') || reqPath.startsWith('/verify-email')) res.locals.activeNav = 'auth';
+    else if (reqPath.startsWith('/privacy') || reqPath.startsWith('/terms')) res.locals.activeNav = 'legal';
+    else res.locals.activeNav = '';
+
     next();
 });
 
@@ -742,6 +605,46 @@ app.get('/admin', authorize(PERMISSIONS.DASHBOARD_VIEW), async (req, res) => {
 
 // --- EDITORIAL DASHBOARD DATA APIS (Granular updates without dangerous deleteMany/insertMany) ---
 
+// Validation helpers for editorial dashboard endpoints
+function clampPercent(val, fallback = 0) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(100, Math.max(0, Math.round(n)));
+}
+
+function clampNonNegative(val, fallback = 0) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(100, Math.max(0, Math.round(n * 10) / 10));
+}
+
+function parseOptionalDate(val, fallback = null) {
+    if (!val) return fallback;
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? fallback : d;
+}
+
+function sanitizeSafeExternalOrLocalUrl(url) {
+    const raw = String(url || '').trim();
+    if (!raw) return '';
+    if (raw.startsWith('/')) return raw.slice(0, 300);
+    try {
+        const parsed = new URL(raw);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            return raw.slice(0, 300);
+        }
+    } catch (_) {
+        return '';
+    }
+    return '';
+}
+
+const VALID_SKILL_STATUSES = ['Active Study', 'In Progress', 'Paused', 'Completed'];
+const VALID_PROJECT_STATUSES = ['Active', 'Planning', 'Paused', 'Completed'];
+const VALID_STUDY_STATUSES = ['In Progress', 'Starting Soon', 'Revisiting', 'Ongoing Study', 'Completed'];
+const VALID_MILESTONE_STATUSES = ['Pending', 'In Progress', 'Completed'];
+const VALID_LANGUAGE_STATUSES = ['Native', 'Fluent', 'Proficient', 'Currently Learning', 'Practicing', 'Paused'];
+
 // SKILLS API
 app.get('/api/admin/skills', authorize(PERMISSIONS.SKILLS_VIEW), async (req, res) => {
     try {
@@ -756,35 +659,51 @@ app.get('/api/admin/skills', authorize(PERMISSIONS.SKILLS_VIEW), async (req, res
 app.post('/api/admin/skills', authorize(PERMISSIONS.SKILLS_EDIT), async (req, res) => {
     try {
         const { skills } = req.body;
+        if (!Array.isArray(skills)) {
+            return res.status(400).json({ error: 'skills must be an array.' });
+        }
+
+        const sanitized = [];
+        for (const item of skills) {
+            const name = String(item?.name || '').trim().slice(0, 120);
+            if (!name) {
+                return res.status(400).json({ error: 'Each learning skill must have a topic name.' });
+            }
+            const status = VALID_SKILL_STATUSES.includes(item?.status) ? item.status : 'Active Study';
+            sanitized.push({
+                _id: item._id,
+                name,
+                desc: String(item?.desc || '').trim().slice(0, 500),
+                progress: clampPercent(item?.progress, 0),
+                icon: String(item?.icon || 'fa-brain').trim().slice(0, 50),
+                status,
+                category: String(item?.category || 'Engineering').trim().slice(0, 60) || 'Engineering'
+            });
+        }
+
         const oldSkills = await Skill.find({});
         const keptIds = [];
 
-        if (Array.isArray(skills)) {
-            for (const item of skills) {
-                if (item._id && mongoose.Types.ObjectId.isValid(item._id)) {
-                    const updated = await Skill.findByIdAndUpdate(item._id, {
-                        name: item.name,
-                        desc: item.desc,
-                        progress: Number(item.progress) || 0,
-                        icon: item.icon || 'fa-brain'
-                    }, { new: true, upsert: true });
-                    keptIds.push(updated._id);
-                } else {
-                    const created = await Skill.create({
-                        name: item.name,
-                        desc: item.desc,
-                        progress: Number(item.progress) || 0,
-                        icon: item.icon || 'fa-brain'
-                    });
-                    keptIds.push(created._id);
-                }
+        for (const item of sanitized) {
+            const payload = {
+                name: item.name,
+                desc: item.desc,
+                progress: item.progress,
+                icon: item.icon,
+                status: item.status,
+                category: item.category
+            };
+            if (item._id && mongoose.Types.ObjectId.isValid(item._id)) {
+                const updated = await Skill.findByIdAndUpdate(item._id, payload, { new: true, upsert: true });
+                keptIds.push(updated._id);
+            } else {
+                const created = await Skill.create(payload);
+                keptIds.push(created._id);
             }
         }
 
-        // Delete only skills that were removed by the admin user
         await Skill.deleteMany({ _id: { $nin: keptIds } });
-        
-        await logAuditAction(req, 'EDIT_SKILLS', 'Skills Collection', oldSkills, skills, 'SUCCESS');
+        await logAuditAction(req, 'EDIT_SKILLS', 'Skills Collection', oldSkills, sanitized, 'SUCCESS');
         res.json({ success: 'Skills updated successfully!' });
     } catch (err) {
         console.error('Error updating skills:', err);
@@ -793,7 +712,7 @@ app.post('/api/admin/skills', authorize(PERMISSIONS.SKILLS_EDIT), async (req, re
     }
 });
 
-// PROJECTS API
+// PROJECTS API (Active Engagements & Featured Portfolio)
 app.get('/api/admin/projects', authorize(PERMISSIONS.PROJECTS_VIEW), async (req, res) => {
     try {
         const projects = await Project.find({});
@@ -807,30 +726,56 @@ app.get('/api/admin/projects', authorize(PERMISSIONS.PROJECTS_VIEW), async (req,
 app.post('/api/admin/projects', authorize(PERMISSIONS.PROJECTS_EDIT), async (req, res) => {
     try {
         const { projects } = req.body;
+        if (!Array.isArray(projects)) {
+            return res.status(400).json({ error: 'projects must be an array.' });
+        }
+
+        const sanitized = [];
+        for (const item of projects) {
+            const title = String(item?.title || '').trim().slice(0, 140);
+            if (!title) {
+                return res.status(400).json({ error: 'Each project must have a title.' });
+            }
+            const status = VALID_PROJECT_STATUSES.includes(item?.status) ? item.status : (clampPercent(item?.progress, 0) === 100 ? 'Completed' : 'Active');
+            const techStack = Array.isArray(item?.techStack)
+                ? item.techStack.map(t => String(t).trim().slice(0, 40)).filter(Boolean)
+                : String(item?.techStack || '').split(',').map(t => t.trim().slice(0, 40)).filter(Boolean);
+
+            sanitized.push({
+                _id: item._id,
+                title,
+                desc: String(item?.desc || '').trim().slice(0, 800),
+                progress: clampPercent(item?.progress, 0),
+                startDate: parseOptionalDate(item?.startDate, null),
+                date: parseOptionalDate(item?.date, new Date()),
+                icon: String(item?.icon || 'fa-laptop-code').trim().slice(0, 50),
+                category: String(item?.category || 'Web App').trim().slice(0, 60) || 'Web App',
+                status,
+                techStack,
+                thumbnail: sanitizeSafeExternalOrLocalUrl(item?.thumbnail),
+                githubUrl: sanitizeSafeExternalOrLocalUrl(item?.githubUrl),
+                liveUrl: sanitizeSafeExternalOrLocalUrl(item?.liveUrl),
+                showInEngagements: item?.showInEngagements !== false && item?.showInEngagements !== 'false',
+                isFeaturedPortfolio: item?.isFeaturedPortfolio === true || item?.isFeaturedPortfolio === 'true' || item?.isFeaturedPortfolio === 'on'
+            });
+        }
+
         const oldProjects = await Project.find({});
         const keptIds = [];
 
-        if (Array.isArray(projects)) {
-            for (const item of projects) {
-                const projData = {
-                    title: item.title,
-                    desc: item.desc,
-                    progress: Number(item.progress) || 0,
-                    date: item.date ? new Date(item.date) : new Date(),
-                    icon: item.icon || 'fa-laptop-code'
-                };
-                if (item._id && mongoose.Types.ObjectId.isValid(item._id)) {
-                    const updated = await Project.findByIdAndUpdate(item._id, projData, { new: true, upsert: true });
-                    keptIds.push(updated._id);
-                } else {
-                    const created = await Project.create(projData);
-                    keptIds.push(created._id);
-                }
+        for (const item of sanitized) {
+            const { _id, ...projData } = item;
+            if (_id && mongoose.Types.ObjectId.isValid(_id)) {
+                const updated = await Project.findByIdAndUpdate(_id, projData, { new: true, upsert: true });
+                keptIds.push(updated._id);
+            } else {
+                const created = await Project.create(projData);
+                keptIds.push(created._id);
             }
         }
 
         await Project.deleteMany({ _id: { $nin: keptIds } });
-        await logAuditAction(req, 'EDIT_PROJECTS', 'Projects Collection', oldProjects, projects, 'SUCCESS');
+        await logAuditAction(req, 'EDIT_PROJECTS', 'Projects Collection', oldProjects, sanitized, 'SUCCESS');
         res.json({ success: 'Projects updated successfully!' });
     } catch (err) {
         console.error('Error updating projects:', err);
@@ -853,24 +798,43 @@ app.get('/api/admin/study', authorize(PERMISSIONS.STUDY_VIEW), async (req, res) 
 app.post('/api/admin/study', authorize(PERMISSIONS.STUDY_EDIT), async (req, res) => {
     try {
         const { study } = req.body;
+        if (!Array.isArray(study)) {
+            return res.status(400).json({ error: 'study must be an array.' });
+        }
+
+        const sanitized = [];
+        for (const item of study) {
+            const topic = String(item?.topic || '').trim().slice(0, 140);
+            if (!topic) {
+                return res.status(400).json({ error: 'Each study item must have a topic name.' });
+            }
+            const status = VALID_STUDY_STATUSES.includes(item?.status) ? item.status : 'In Progress';
+            sanitized.push({
+                _id: item._id,
+                topic,
+                status,
+                progress: clampPercent(item?.progress, status === 'Completed' ? 100 : 0),
+                lastReviewedAt: parseOptionalDate(item?.lastReviewedAt, new Date()),
+                notes: String(item?.notes || '').trim().slice(0, 300)
+            });
+        }
+
         const oldStudy = await Study.find({});
         const keptIds = [];
 
-        if (Array.isArray(study)) {
-            for (const item of study) {
-                const data = { topic: item.topic, status: item.status || 'In Progress' };
-                if (item._id && mongoose.Types.ObjectId.isValid(item._id)) {
-                    const updated = await Study.findByIdAndUpdate(item._id, data, { new: true, upsert: true });
-                    keptIds.push(updated._id);
-                } else {
-                    const created = await Study.create(data);
-                    keptIds.push(created._id);
-                }
+        for (const item of sanitized) {
+            const { _id, ...data } = item;
+            if (_id && mongoose.Types.ObjectId.isValid(_id)) {
+                const updated = await Study.findByIdAndUpdate(_id, data, { new: true, upsert: true });
+                keptIds.push(updated._id);
+            } else {
+                const created = await Study.create(data);
+                keptIds.push(created._id);
             }
         }
 
         await Study.deleteMany({ _id: { $nin: keptIds } });
-        await logAuditAction(req, 'EDIT_STUDY', 'Study Focus Collection', oldStudy, study, 'SUCCESS');
+        await logAuditAction(req, 'EDIT_STUDY', 'Study Focus Collection', oldStudy, sanitized, 'SUCCESS');
         res.json({ success: 'Study focus updated successfully!' });
     } catch (err) {
         console.error('Error updating study focus:', err);
@@ -878,7 +842,7 @@ app.post('/api/admin/study', authorize(PERMISSIONS.STUDY_EDIT), async (req, res)
     }
 });
 
-// DEADLINES API
+// DEADLINES / MILESTONES API
 app.get('/api/admin/deadlines', authorize(PERMISSIONS.DEADLINES_VIEW), async (req, res) => {
     try {
         const deadlines = await Deadline.find({});
@@ -892,36 +856,53 @@ app.get('/api/admin/deadlines', authorize(PERMISSIONS.DEADLINES_VIEW), async (re
 app.post('/api/admin/deadlines', authorize(PERMISSIONS.DEADLINES_EDIT), async (req, res) => {
     try {
         const { deadlines } = req.body;
+        if (!Array.isArray(deadlines)) {
+            return res.status(400).json({ error: 'deadlines must be an array.' });
+        }
+
+        const sanitized = [];
+        for (const item of deadlines) {
+            const task = String(item?.task || '').trim().slice(0, 160);
+            if (!task) {
+                return res.status(400).json({ error: 'Each milestone must have a title.' });
+            }
+            const status = VALID_MILESTONE_STATUSES.includes(item?.status) ? item.status : 'Pending';
+            sanitized.push({
+                _id: item._id,
+                task,
+                date: parseOptionalDate(item?.date, new Date()),
+                status
+            });
+        }
+
         const oldDeadlines = await Deadline.find({});
         const keptIds = [];
 
-        if (Array.isArray(deadlines)) {
-            for (const item of deadlines) {
-                const data = { task: item.task, date: item.date ? new Date(item.date) : new Date() };
-                if (item._id && mongoose.Types.ObjectId.isValid(item._id)) {
-                    const updated = await Deadline.findByIdAndUpdate(item._id, data, { new: true, upsert: true });
-                    keptIds.push(updated._id);
-                } else {
-                    const created = await Deadline.create(data);
-                    keptIds.push(created._id);
-                }
+        for (const item of sanitized) {
+            const { _id, ...data } = item;
+            if (_id && mongoose.Types.ObjectId.isValid(_id)) {
+                const updated = await Deadline.findByIdAndUpdate(_id, data, { new: true, upsert: true });
+                keptIds.push(updated._id);
+            } else {
+                const created = await Deadline.create(data);
+                keptIds.push(created._id);
             }
         }
 
         await Deadline.deleteMany({ _id: { $nin: keptIds } });
-        await logAuditAction(req, 'EDIT_DEADLINES', 'Deadlines Collection', oldDeadlines, deadlines, 'SUCCESS');
-        res.json({ success: 'Deadlines updated successfully!' });
+        await logAuditAction(req, 'EDIT_DEADLINES', 'Deadlines Collection', oldDeadlines, sanitized, 'SUCCESS');
+        res.json({ success: 'Milestones updated successfully!' });
     } catch (err) {
         console.error('Error updating deadlines:', err);
         res.status(500).json({ error: 'Error updating deadlines' });
     }
 });
 
-// CURRENT ACTIVITY API
+// CURRENT ACTIVITY / FOCUS API
 app.get('/api/admin/activity', authorize(PERMISSIONS.ACTIVITY_VIEW), async (req, res) => {
     try {
         let activity = await Activity.findOne({});
-        if (!activity) activity = { text: '' };
+        if (!activity) activity = { text: '', title: "What I'm Focusing On Right Now", tag: 'Primary Focus' };
         res.json(activity);
     } catch (err) {
         console.error(err);
@@ -931,22 +912,167 @@ app.get('/api/admin/activity', authorize(PERMISSIONS.ACTIVITY_VIEW), async (req,
 
 app.post('/api/admin/activity', authorize(PERMISSIONS.ACTIVITY_EDIT), async (req, res) => {
     try {
-        const { text } = req.body;
+        const text = String(req.body?.text || '').trim().slice(0, 1200);
+        if (!text) {
+            return res.status(400).json({ error: 'Focus description text is required.' });
+        }
+        const title = String(req.body?.title || "What I'm Focusing On Right Now").trim().slice(0, 120) || "What I'm Focusing On Right Now";
+        const tag = String(req.body?.tag || 'Primary Focus').trim().slice(0, 60) || 'Primary Focus';
+
         const oldActivity = await Activity.findOne({});
-        
         let activity = await Activity.findOne({});
         if (!activity) {
-            activity = new Activity({ text });
+            activity = new Activity({ text, title, tag });
         } else {
             activity.text = text;
+            activity.title = title;
+            activity.tag = tag;
         }
         await activity.save();
 
-        await logAuditAction(req, 'EDIT_ACTIVITY', 'Current Activity Status', oldActivity ? oldActivity.text : '', text, 'SUCCESS');
-        res.json({ success: 'Activity status updated successfully!' });
+        await logAuditAction(req, 'EDIT_ACTIVITY', 'Current Activity Status', oldActivity ? oldActivity.text : '', { text, tag }, 'SUCCESS');
+        res.json({ success: 'Current focus updated successfully!', activity });
     } catch (err) {
         console.error('Error updating activity:', err);
         res.status(500).json({ error: 'Error updating activity' });
+    }
+});
+
+// LANGUAGES API
+app.get('/api/admin/languages', authorize(PERMISSIONS.LANGUAGES_VIEW), async (req, res) => {
+    try {
+        const languages = await LanguageProgress.find({});
+        res.json(languages);
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Error fetching languages' });
+    }
+});
+
+app.post('/api/admin/languages', authorize(PERMISSIONS.LANGUAGES_EDIT), async (req, res) => {
+    try {
+        const { languages } = req.body;
+        if (!Array.isArray(languages)) {
+            return res.status(400).json({ error: 'languages must be an array.' });
+        }
+
+        const sanitized = [];
+        for (const item of languages) {
+            const name = String(item?.name || '').trim().slice(0, 60);
+            const proficiency = String(item?.proficiency || '').trim().slice(0, 80);
+            if (!name || !proficiency) {
+                return res.status(400).json({ error: 'Each language requires a name and proficiency level.' });
+            }
+            const learningStatus = VALID_LANGUAGE_STATUSES.includes(item?.learningStatus) ? item.learningStatus : 'Currently Learning';
+            const rawFlag = String(item?.flagCode || 'globe').trim().toLowerCase().replace(/[^a-z-]/g, '').slice(0, 10) || 'globe';
+            sanitized.push({
+                _id: item._id,
+                name,
+                flagCode: rawFlag,
+                proficiency,
+                learningStatus,
+                progress: clampPercent(item?.progress, 50),
+                description: String(item?.description || '').trim().slice(0, 240)
+            });
+        }
+
+        const oldLanguages = await LanguageProgress.find({});
+        const keptIds = [];
+
+        for (const item of sanitized) {
+            const { _id, ...data } = item;
+            if (_id && mongoose.Types.ObjectId.isValid(_id)) {
+                const updated = await LanguageProgress.findByIdAndUpdate(_id, data, { new: true, upsert: true });
+                keptIds.push(updated._id);
+            } else {
+                const created = await LanguageProgress.create(data);
+                keptIds.push(created._id);
+            }
+        }
+
+        await LanguageProgress.deleteMany({ _id: { $nin: keptIds } });
+        await logAuditAction(req, 'EDIT_LANGUAGES', 'Languages Collection', oldLanguages, sanitized, 'SUCCESS');
+        res.json({ success: 'Languages updated successfully!' });
+    } catch (err) {
+        console.error('Error updating languages:', err);
+        res.status(500).json({ error: 'Error updating languages' });
+    }
+});
+
+// PRODUCTIVITY TIMELINE API
+app.get('/api/admin/productivity', authorize(PERMISSIONS.PRODUCTIVITY_VIEW), async (req, res) => {
+    try {
+        const logs = await ProductivityLog.find({}).sort({ date: 1 });
+        res.json(logs || []);
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Error fetching productivity logs' });
+    }
+});
+
+app.post('/api/admin/productivity', authorize(PERMISSIONS.PRODUCTIVITY_EDIT), async (req, res) => {
+    try {
+        const parsedDate = parseOptionalDate(req.body?.date, null);
+        if (!parsedDate) {
+            return res.status(400).json({ error: 'A valid date is required.' });
+        }
+        const normalizedDate = new Date(Date.UTC(parsedDate.getUTCFullYear(), parsedDate.getUTCMonth(), parsedDate.getUTCDate()));
+        const studyResearch = clampNonNegative(req.body?.studyResearch, 0);
+        const goalsMet = clampNonNegative(req.body?.goalsMet, 0);
+        const pendingSprintWork = clampNonNegative(req.body?.pendingSprintWork, 0);
+        const note = String(req.body?.note || '').trim().slice(0, 300);
+
+        const existingAll = await ProductivityLog.find({});
+        const match = (existingAll || []).find(entry => {
+            const d = new Date(entry.date);
+            return d.getUTCFullYear() === normalizedDate.getUTCFullYear()
+                && d.getUTCMonth() === normalizedDate.getUTCMonth()
+                && d.getUTCDate() === normalizedDate.getUTCDate();
+        });
+
+        let saved;
+        if (match) {
+            saved = await ProductivityLog.findByIdAndUpdate(match._id, {
+                date: normalizedDate,
+                studyResearch,
+                goalsMet,
+                pendingSprintWork,
+                note
+            }, { new: true });
+        } else {
+            saved = await ProductivityLog.create({
+                date: normalizedDate,
+                studyResearch,
+                goalsMet,
+                pendingSprintWork,
+                note
+            });
+        }
+
+        await logAuditAction(req, 'UPSERT_PRODUCTIVITY_LOG', normalizedDate.toISOString().slice(0, 10), null, {
+            studyResearch, goalsMet, pendingSprintWork
+        }, 'SUCCESS');
+        res.status(match ? 200 : 201).json({ success: 'Productivity log saved.', item: saved });
+    } catch (err) {
+        console.error('Error saving productivity log:', err);
+        res.status(500).json({ error: 'Error saving productivity log' });
+    }
+});
+
+app.delete('/api/admin/productivity/:id', authorize(PERMISSIONS.PRODUCTIVITY_EDIT), async (req, res) => {
+    try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+            return res.status(400).json({ error: 'Invalid log ID.' });
+        }
+        const deleted = await ProductivityLog.findByIdAndDelete(req.params.id);
+        if (!deleted) {
+            return res.status(404).json({ error: 'Productivity log not found.' });
+        }
+        await logAuditAction(req, 'DELETE_PRODUCTIVITY_LOG', `Log:${req.params.id}`, deleted, null, 'SUCCESS');
+        res.json({ success: 'Productivity log removed.' });
+    } catch (err) {
+        console.error('Error deleting productivity log:', err);
+        res.status(500).json({ error: 'Error deleting productivity log' });
     }
 });
 
@@ -1183,8 +1309,11 @@ app.post('/api/admin/invitations/:id/approve', authorize(PERMISSIONS.USERS_EDIT)
         const newUser = new User({
             username: cleanUsername,
             email: invitation.email,
+            displayName: invitation.preferredDisplayName || invitation.name,
             role: ROLES.VISITOR || 'Visitor',
             status: 'Active',
+            emailVerified: true,
+            membershipTier: 'registered',
             approvedBy: req.user._id,
             approvedAt: new Date()
         });
@@ -1277,7 +1406,7 @@ app.get('/api/admin/audit-logs', authorize(PERMISSIONS.AUDIT_VIEW), async (req, 
 
         if (result && result !== 'ALL') filter.result = result;
         if (search) {
-            const regex = new RegExp(search, 'i');
+            const regex = new RegExp(escapeRegExp(search), 'i');
             filter.$or = [{ admin: regex }, { action: regex }, { target: regex }];
         }
 
@@ -1385,21 +1514,37 @@ app.post('/api/admin/confirm-password', isAuthenticated, async (req, res) => {
 
 const getPortfolioData = async () => {
     try {
-        const skills = await Skill.find({});
-        const projects = await Project.find({});
-        const study = await Study.find({});
-        const deadlines = await Deadline.find({});
-        const activity = await Activity.findOne({});
+        const [skills, projects, study, deadlines, activityDoc, languages, productivityLogs] = await Promise.all([
+            Skill.find({}),
+            Project.find({}),
+            Study.find({}),
+            Deadline.find({}),
+            Activity.findOne({}),
+            LanguageProgress.find({}),
+            ProductivityLog.find({}).sort({ date: 1 })
+        ]);
         return {
             skills: skills || [],
             projects: projects || [],
             study: study || [],
             deadlines: deadlines || [],
-            activity: activity ? activity.text : ''
+            activity: activityDoc ? activityDoc.text : '',
+            activityDoc: activityDoc || null,
+            languages: languages || [],
+            productivityLogs: productivityLogs || []
         };
     } catch (err) {
         console.error('Error in getPortfolioData:', err);
-        return { skills: [], projects: [], study: [], deadlines: [], activity: '' };
+        return {
+            skills: [],
+            projects: [],
+            study: [],
+            deadlines: [],
+            activity: '',
+            activityDoc: null,
+            languages: [],
+            productivityLogs: []
+        };
     }
 };
 
@@ -1537,207 +1682,100 @@ app.post('/admin/login', loginLimiter, (req, res, next) => {
     })(req, res, next);
 });
 
-// --- DISABLE PUBLIC REGISTRATION ---
-app.get('/signup', (req, res) => {
-    res.redirect('/request-invitation');
-});
+// Mount Modular Sanctuary Routers (Auth, Content/Landing/Media, Checkout, Dashboard, Admin Content)
+app.use(createAuthRouter({ getPortfolioData, loginLimiter }));
+app.use(createContentRouter({ getPortfolioData }));
+app.use(createCheckoutRouter());
+app.use(createDashboardRouter());
+app.use(createAdminContentRouter());
 
-app.post('/signup', (req, res) => {
-    res.status(403).render('request-invitation', {
-        error: 'Public account registration is disabled. Please request an invitation to gain chronicle access.',
-        success: null,
-        csrfToken: req.csrfToken()
-    });
-});
-
-app.get('/login', async (req, res) => {
-    if (req.isAuthenticated()) {
-        return res.redirect('/home');
+function resolveSafeLocalImage(url, fallback) {
+    const raw = String(url || '').trim();
+    if (!raw || raw.toLowerCase() === 'no') return fallback;
+    if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
+    if (raw.startsWith('/img/')) {
+        const cleanRel = raw.split('?')[0].replace(/^\/+/, '');
+        const fullPath = path.join(__dirname, 'views', cleanRel);
+        if (fs.existsSync(fullPath)) return raw;
+        return fallback;
     }
-    const portfolio = await getPortfolioData();
-    res.render('login', { error: null, csrfToken: req.csrfToken(), ...portfolio });
-});
+    return fallback;
+}
 
-app.post('/login', loginLimiter, (req, res, next) => {
-    passport.authenticate('local', (err, user, info) => {
-        if (err) return next(err);
-        if (!user) {
-            return getPortfolioData().then(portfolio => {
-                res.status(401).render('login', { error: (info && info.message) || 'Invalid username or password', csrfToken: req.csrfToken(), ...portfolio });
-            });
-        }
-        req.logIn(user, (err) => {
-            if (err) return next(err);
-            req.session.save((saveErr) => {
-                if (saveErr) return next(saveErr);
-                return res.redirect('/home');
-            });
-        });
-    })(req, res, next);
-});
-
-// Password Reset Routes
-app.post('/forgot-password', async (req, res) => {
+// Protected App Pages (Preserve all existing chronicle routes)
+app.get('/home', isAuthenticated, requireVerifiedEmail, async (req, res) => {
     try {
-        const { email } = req.body;
-        if (!email) {
-            return res.status(200).json({ error: 'Please provide a valid email address.' });
-        }
-        const user = await User.findOne({ email: email.trim().toLowerCase() });
-        if (!user) {
-            return res.status(200).json({ error: 'No account associated with that email address exists.' });
-        }
-
-        const token = crypto.randomBytes(20).toString('hex');
-        user.resetPasswordToken = token;
-        user.resetPasswordExpires = Date.now() + 3600000; // 1 hour
-        await user.save();
-
-        res.status(200).json({
-            message: 'An email has been dispatched with reset instructions.',
-            token: token
+        const [rawEntries, idols, rawFriends, rawLifeSaved, photos, portfolio] = await Promise.all([
+            Journal.find(),
+            Idol.find(),
+            NeersFriend.find(),
+            LifeSaved.find(),
+            Photo.find(),
+            getPortfolioData()
+        ]);
+        const entries = Array.isArray(rawEntries)
+            ? [...rawEntries].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+            : [];
+        const friends = Array.isArray(rawFriends)
+            ? rawFriends.map(f => {
+                const obj = typeof f.toObject === 'function' ? f.toObject() : { ...f };
+                obj.profilePicture = resolveSafeLocalImage(obj.profilePicture, '/img/friend-placeholder.jpg');
+                return obj;
+            })
+            : [];
+        const lifeSaved = Array.isArray(rawLifeSaved)
+            ? rawLifeSaved.map(item => {
+                const obj = typeof item.toObject === 'function' ? item.toObject() : { ...item };
+                obj.photo = resolveSafeLocalImage(obj.photo, '/img/essay-sunrise-path.jpg');
+                return obj;
+            })
+            : [];
+        res.render('home', {
+            entries,
+            idols,
+            friends,
+            lifeSaved,
+            photos,
+            ...portfolio,
+            csrfToken: req.csrfToken(),
+            error: null
         });
-    } catch (err) {
-        console.error('Error in /forgot-password:', err);
-        res.status(500).json({ error: 'An unexpected error occurred while processing password reset.' });
-    }
-});
-
-app.get('/reset-password/:token', async (req, res) => {
-    try {
-        const user = await User.findOne({
-            resetPasswordToken: req.params.token,
-            resetPasswordExpires: { $gt: Date.now() }
-        });
-        if (!user) {
-            return res.render('reset-password', {
-                error: 'Password reset token is invalid or has expired.',
-                token: req.params.token,
-                csrfToken: req.csrfToken()
-            });
-        }
-        res.render('reset-password', {
-            error: null,
-            token: req.params.token,
-            csrfToken: req.csrfToken()
-        });
-    } catch (err) {
-        console.error('Error in GET /reset-password:', err);
-        res.render('reset-password', {
-            error: 'An error occurred while validating reset token.',
-            token: req.params.token,
-            csrfToken: req.csrfToken()
-        });
-    }
-});
-
-app.post('/reset-password/:token', async (req, res) => {
-    try {
-        const user = await User.findOne({
-            resetPasswordToken: req.params.token,
-            resetPasswordExpires: { $gt: Date.now() }
-        });
-        if (!user) {
-            return res.render('reset-password', {
-                error: 'Password reset token is invalid or has expired.',
-                token: req.params.token,
-                csrfToken: req.csrfToken()
-            });
-        }
-        if (!req.body.password || req.body.password !== req.body.confirmPassword) {
-            return res.render('reset-password', {
-                error: 'Passwords do not match.',
-                token: req.params.token,
-                csrfToken: req.csrfToken()
-            });
-        }
-        
-        const passwordCheck = validatePasswordStrength(req.body.password);
-        if (!passwordCheck.valid) {
-            return res.render('reset-password', {
-                error: passwordCheck.message,
-                token: req.params.token,
-                csrfToken: req.csrfToken()
-            });
-        }
-
-        user.setPassword(req.body.password, async (err) => {
-            if (err) {
-                return res.render('reset-password', {
-                    error: 'Failed to set new password: ' + err.message,
-                    token: req.params.token,
-                    csrfToken: req.csrfToken()
-                });
-            }
-            user.resetPasswordToken = undefined;
-            user.resetPasswordExpires = undefined;
-            user.failedLoginAttempts = 0;
-            user.accountLocked = false;
-            await user.save();
-            res.redirect('/login');
-        });
-    } catch (err) {
-        console.error('Error in POST /reset-password:', err);
-        res.render('reset-password', {
-            error: 'An error occurred while resetting password.',
-            token: req.params.token,
-            csrfToken: req.csrfToken()
-        });
-    }
-});
-
-app.get('/logout', (req, res, next) => {
-    if (req.user) {
-        logAuditAction(req, 'LOGOUT', req.user.username, null, null, 'SUCCESS');
-    }
-    req.logout(err => {
-        if (err) return next(err);
-        req.session.destroy(err => {
-            if (err) return res.status(500).send('Error logging out');
-            res.clearCookie('connect.sid');
-            res.redirect('/login');
-        });
-    });
-});
-
-// Protected App Pages
-app.get('/home', isAuthenticated, async (req, res) => {
-    try {
-        const entries = await Journal.find();
-        const idols = await Idol.find();
-        const friends = await NeersFriend.find();
-        const lifeSaved = await LifeSaved.find();
-        const photos = await Photo.find();
-        res.render('home', { entries, idols, friends, lifeSaved, photos, csrfToken: req.csrfToken(), error: null });
     } catch (err) {
         console.error(err);
         res.status(500).render('error', { error: 'Error retrieving data', csrfToken: req.csrfToken() });
     }
 });
 
-app.get('/', isAuthenticated, async (req, res) => {
-    try {
-        const entries = await Journal.find();
-        const idols = await Idol.find();
-        const friends = await NeersFriend.find();
-        const lifeSaved = await LifeSaved.find();
-        const photos = await Photo.find();
-        res.render('home', { entries, idols, friends, lifeSaved, photos, csrfToken: req.csrfToken(), error: null });
-    } catch (err) {
-        console.error(err);
-        res.status(500).render('error', { error: 'Error retrieving data', csrfToken: req.csrfToken() });
-    }
-});
-
-app.get('/diary', isAuthenticated, (req, res) => {
+app.get('/diary', isAuthenticated, requireVerifiedEmail, (req, res) => {
     res.render('entries', { csrfToken: req.csrfToken(), error: null });
 });
 
-app.get('/projects', isAuthenticated, (req, res) => {
-    res.render('projects', { csrfToken: req.csrfToken(), error: null });
+app.get('/journal', isAuthenticated, requireVerifiedEmail, (req, res) => {
+    res.redirect('/home#journal');
 });
 
-app.get('/friendslist', isAuthenticated, async (req, res) => {
+app.get('/hustle', isAuthenticated, requireVerifiedEmail, (req, res) => {
+    res.render('hustle', { csrfToken: req.csrfToken(), error: null });
+});
+
+app.get('/projects', async (req, res) => {
+    try {
+        const projects = await Project.find({});
+        res.render('projects', { projects: projects || [], csrfToken: req.csrfToken(), error: null });
+    } catch (err) {
+        res.render('projects', { projects: [], csrfToken: req.csrfToken(), error: null });
+    }
+});
+
+app.get('/privacy', (req, res) => {
+    res.render('privacy', { csrfToken: req.csrfToken() });
+});
+
+app.get('/terms', (req, res) => {
+    res.render('terms', { csrfToken: req.csrfToken() });
+});
+
+app.get('/friendslist', isAuthenticated, requireVerifiedEmail, async (req, res) => {
     try { 
         const friends = await NeersFriend.find();
         res.render('friends', { friends, csrfToken: req.csrfToken(), error: null });
@@ -1747,7 +1785,7 @@ app.get('/friendslist', isAuthenticated, async (req, res) => {
     }
 });
 
-app.get('/idols', isAuthenticated, async (req, res) => {
+app.get('/idols', isAuthenticated, requireVerifiedEmail, async (req, res) => {
     try {
         const idols = await Idol.find();
         res.render('inspirations', { idols, csrfToken: req.csrfToken(), error: null });
@@ -1755,6 +1793,10 @@ app.get('/idols', isAuthenticated, async (req, res) => {
         console.error(err);
         res.render('inspirations', { idols: [], error: 'Error retrieving idols', csrfToken: req.csrfToken() });
     }
+});
+
+app.get('/contact', (req, res) => {
+    res.render('contact', { csrfToken: req.csrfToken() });
 });
 
 app.get('/friends-form', isAuthenticated, authorize(PERMISSIONS.JOURNAL_WRITE), (req, res) => {
@@ -1866,12 +1908,41 @@ app.post('/comment/:id', isAuthenticated, async (req, res) => {
     }
 });
 
-// Search Route
-app.get('/search', isAuthenticated, async (req, res) => {
+// Create Lives Saved / Impact Log (Writer / Owner only)
+app.post('/api/life-saved', isAuthenticated, authorize(PERMISSIONS.JOURNAL_WRITE), async (req, res) => {
     try {
-        const query = req.query.query;
-        const entries = await Journal.find({ title: new RegExp(query, 'i') });
-        const friends = await NeersFriend.find({ name: new RegExp(query, 'i') });
+        const title = String(req.body.title || '').trim();
+        const description = String(req.body.description || '').trim();
+        const rawDate = req.body.date ? new Date(req.body.date) : new Date();
+        const date = isNaN(rawDate.getTime()) ? new Date() : rawDate;
+        const photo = resolveSafeLocalImage(req.body.photo, '/img/essay-sunrise-path.jpg');
+
+        if (!title || !description) {
+            return res.status(400).json({ error: 'Title and description are required.' });
+        }
+
+        const newStory = new LifeSaved({
+            title: title.slice(0, 140),
+            description: description.slice(0, 2000),
+            photo,
+            date,
+            comments: []
+        });
+        await newStory.save();
+        res.status(201).json({ message: 'Impact log saved successfully.', item: newStory });
+    } catch (err) {
+        console.error('Error creating impact log:', err);
+        res.status(500).json({ error: 'Error saving impact log.' });
+    }
+});
+
+// Search Route
+app.get('/search', isAuthenticated, requireVerifiedEmail, async (req, res) => {
+    try {
+        const query = String(req.query.query || '').trim();
+        const safeRegex = new RegExp(escapeRegExp(query), 'i');
+        const entries = await Journal.find({ title: safeRegex });
+        const friends = await NeersFriend.find({ name: safeRegex });
         res.render('search', { entries, friends, query, csrfToken: req.csrfToken(), error: null });
     } catch (err) {
         console.error(err);
@@ -1879,7 +1950,7 @@ app.get('/search', isAuthenticated, async (req, res) => {
     }
 });
 
-app.get('/friends', async (req, res) => {
+app.get('/friends', isAuthenticated, requireVerifiedEmail, async (req, res) => {
     try {
         const friends = await NeersFriend.find();
         res.json(friends);
@@ -1892,7 +1963,11 @@ app.get('/friends', async (req, res) => {
 // Anonymous Message Route
 app.post('/send-message', async (req, res) => {
     try {
-        const newMessage = new Message({ content: req.body.message });
+        const msg = String(req.body.message || '').trim();
+        if (!msg) {
+            return res.status(400).render('anon-message', { success: null, error: 'Message content cannot be empty.', csrfToken: req.csrfToken() });
+        }
+        const newMessage = new Message({ content: msg });
         await newMessage.save();
         res.render('anon-message', { success: 'Message sent successfully!', error: null, csrfToken: req.csrfToken() });
     } catch (error) {
@@ -1904,16 +1979,40 @@ app.post('/send-message', async (req, res) => {
 // Static File Routes
 app.get('/google3634443e1c428dc1.html', (req, res) => {
     res.setHeader('Content-Disposition', 'inline');
-    res.sendFile(path.join(__dirname, 'google3634443e1c428dc1.html'));
+    res.sendFile(path.join(__dirname, 'views', 'google3634443e1c428dc1.html'));
 });
 
 app.get('/sitemap.xml', (req, res) => {
-    res.sendFile(path.join(__dirname, 'sitemap.xml'));
+    res.sendFile(path.join(__dirname, 'views', 'sitemap.xml'));
+});
+
+// CSRF & Safe Global Error Handler
+app.use((err, req, res, next) => {
+    if (err && err.code === 'EBADCSRFTOKEN') {
+        if (req.originalUrl.startsWith('/api/') || req.xhr || (req.headers.accept && req.headers.accept.includes('application/json'))) {
+            return res.status(403).json({ error: 'Invalid or expired CSRF token. Please refresh the page.' });
+        }
+        return res.status(403).render('error', {
+            error: 'Invalid or expired security token (CSRF). Please go back, refresh, and try again.',
+            csrfToken: ''
+        });
+    }
+    if (err && err.name === 'MulterError') {
+        return res.status(400).json({ error: `File upload error: ${err.message}` });
+    }
+    console.error('Unhandled server error:', err);
+    if (req.originalUrl.startsWith('/api/') || req.xhr) {
+        return res.status(500).json({ error: 'An internal server error occurred.' });
+    }
+    return res.status(500).render('error', {
+        error: 'An unexpected server error occurred.',
+        csrfToken: req.csrfToken ? req.csrfToken() : ''
+    });
 });
 
 // Start the server
 if (process.env.NODE_ENV !== 'test' && !process.env.JEST_WORKER_ID) {
-    const PORT = 3000;
+    const PORT = Number(process.env.PORT) || 3000;
     app.listen(PORT, '0.0.0.0', () => console.log(`Server running on http://0.0.0.0:${PORT}`));
 }
 

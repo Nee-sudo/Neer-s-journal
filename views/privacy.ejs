@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<%- include('partials/head', { title: "Privacy Policy — Neer's Sanctuary" }) %>
+<body class="bg-journalBg text-journalText font-body antialiased min-h-screen flex flex-col justify-between page-fade-in">
+    <%- include('partials/nav') %>
+    <main class="max-w-3xl mx-auto px-6 py-14 flex-1 w-full space-y-8">
+        <div class="deckled-card space-y-5 p-8 shadow-xl">
+            <span class="text-[11px] font-mono uppercase tracking-widest text-journalAccent font-bold">Legal &amp; Privacy</span>
+            <h1 class="font-display text-3xl font-extrabold text-journalText m-0">Privacy Policy</h1>
+            <p class="text-sm font-reading text-journalMuted leading-relaxed">
+                Neer's Sanctuary respects your privacy. Account details (username, email address, verification state, and purchase records) are used solely to authenticate your membership, deliver unlocked content, and keep your personal library secure.
+            </p>
+            <p class="text-sm font-reading text-journalMuted leading-relaxed">
+                We never store card numbers, CVVs, or UPI PINs. Private media assets are kept outside public static routes and streamed only after server-side authorization.
+            </p>
+            <a href="/" class="btn-secondary text-xs">&larr; Return to Sanctuary</a>
+        </div>
+    </main>
+    <%- include('partials/footer') %>
+</body>
+</html>

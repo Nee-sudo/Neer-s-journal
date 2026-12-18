@@ -1,22 +1,22 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:ital,wght@0,400;0,600;1,400&display=swap');
 
 :root {
-  /* Modern 2026 Premium Palette (Light Mode) */
-  --color-bg: #f8fafc;               /* Crisp ice slate */
+  /* Neer's Sanctuary Light Mode: Soft white & very light lavender, deep navy text, violet/indigo accents */
+  --color-bg: #f6f5fc;               /* Soft white-lavender canvas */
   --color-surface: #ffffff;          /* Pure white card canvas */
-  --color-surface-soft: #f1f5f9;     /* Soft slate highlight */
-  --color-text: #0f172a;             /* Deep slate text */
-  --color-text-muted: #64748b;       /* Cool slate muted */
-  --color-accent: #6366f1;           /* Vivid Indigo */
+  --color-surface-soft: #efedf9;     /* Soft lavender highlight */
+  --color-text: #111633;             /* Deep navy text */
+  --color-text-muted: #5a607f;       /* Muted navy-slate */
+  --color-accent: #6366f1;           /* Refined Indigo */
   --color-accent-hover: #4f46e5;
-  --color-accent-light: #e0e7ff;
-  --color-accent-2: #8b5cf6;         /* Electric Purple */
-  --color-accent-2-hover: #7c3aed;
-  --color-accent-emerald: #10b981;   /* Emerald Green */
-  --color-accent-cyan: #06b6d4;      /* Neon Cyan */
-  --color-border: #e2e8f0;           /* Subtle slate border */
-  --color-shadow: rgba(15, 23, 42, 0.04);
-  --color-shadow-md: rgba(99, 102, 241, 0.12);
+  --color-accent-light: #ede9fe;
+  --color-accent-2: #7c3aed;         /* Refined Violet */
+  --color-accent-2-hover: #6d28d9;
+  --color-accent-emerald: #10b981;
+  --color-accent-cyan: #06b6d4;
+  --color-border: #e4e1f5;           /* Subtle lavender border */
+  --color-shadow: rgba(17, 22, 51, 0.05);
+  --color-shadow-md: rgba(99, 102, 241, 0.14);
 
   /* Typography */
   --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
@@ -48,22 +48,22 @@
 }
 
 html[data-theme="dark"] {
-  /* Modern 2026 Vibrant Dark Mode (Linear/Vercel/Arc style) */
-  --color-bg: #0b0f19;               /* Deep rich indigo black */
-  --color-surface: #111827;          /* Sleek dark surface */
-  --color-surface-soft: #1e293b;     /* Slightly lighter dark panel */
-  --color-text: #f8fafc;             /* High contrast slate text */
-  --color-text-muted: #94a3b8;       /* Cool ash gray */
-  --color-accent: #818cf8;           /* Glowing Indigo */
+  /* Neer's Sanctuary Dark Mode: Deep midnight navy, dark indigo cards, luminous purple accents */
+  --color-bg: #090b1a;               /* Deep midnight navy */
+  --color-surface: #12142b;          /* Dark indigo surface */
+  --color-surface-soft: #1b1e3d;     /* Elevated indigo panel */
+  --color-text: #f3f4fc;             /* Soft white text */
+  --color-text-muted: #a1a7c8;       /* Soft lavender-ash */
+  --color-accent: #818cf8;           /* Luminous Indigo */
   --color-accent-hover: #a5b4fc;
   --color-accent-light: #1e1b4b;
-  --color-accent-2: #a78bfa;         /* Glowing Purple */
-  --color-accent-2-hover: #c084fc;
-  --color-accent-emerald: #34d399;   /* Glowing Emerald */
-  --color-accent-cyan: #22d3ee;      /* Glowing Cyan */
-  --color-border: #1e293b;           /* Slate border */
-  --color-shadow: rgba(0, 0, 0, 0.4);
-  --color-shadow-md: rgba(99, 102, 241, 0.25);
+  --color-accent-2: #a78bfa;         /* Electric Purple */
+  --color-accent-2-hover: #c4b5fd;
+  --color-accent-emerald: #34d399;
+  --color-accent-cyan: #22d3ee;
+  --color-border: rgba(167, 139, 250, 0.2);
+  --color-shadow: rgba(0, 0, 0, 0.45);
+  --color-shadow-md: rgba(139, 92, 246, 0.28);
 }
 
 /* Base resets & standard typographic classes */

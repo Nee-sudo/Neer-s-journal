@@ -1,131 +1,384 @@
-<% 
-  const isDashboard = (typeof entries !== 'undefined'); 
+<%
+  const nav = typeof activeNav !== 'undefined' ? activeNav : '';
+  const pathStr = typeof currentPath !== 'undefined' ? currentPath : '/';
+  const loggedIn = Boolean(typeof isAuthenticated !== 'undefined' ? isAuthenticated : (typeof currentUser !== 'undefined' && currentUser));
+  const canSeeAdmin = Boolean(typeof isAdminNav !== 'undefined' && isAdminNav);
+  const canWriteJournal = Boolean(typeof canWrite !== 'undefined' && canWrite);
+  const minimalMode = (typeof navMode !== 'undefined' && navMode === 'minimal');
+  const isLandingPage = (nav === 'landing' || pathStr === '/');
+
+  const deskBase = 'text-xs font-semibold py-1.5 px-2 xl:px-3 rounded-full transition-all whitespace-nowrap';
+  const deskActive = 'text-white bg-gradient-to-r from-indigo-600 to-purple-600 shadow-sm';
+  const deskIdle = 'text-journalText hover:text-journalAccent hover:bg-journalSurfaceSoft';
+
+  const mobBase = 'drawer-link flex items-center gap-3 w-full px-4 py-3 rounded-xl text-sm font-semibold transition-all border';
+  const mobActive = 'bg-indigo-500/15 text-journalAccent border-indigo-500/30';
+  const mobIdle = 'bg-journalSurfaceSoft/50 text-journalText border-transparent hover:border-journalBorder hover:text-journalAccent';
 %>
-<header class="sticky top-0 z-[1000] border-b border-journalBorder transition-all duration-300">
-    <div class="max-w-7xl mx-auto px-6 py-3.5 flex flex-wrap justify-between items-center gap-4">
+<header id="siteNavbar" class="sticky top-0 z-[1000] transition-all duration-300 backdrop-blur-xl bg-journalSurface/85 border-b border-journalBorder shadow-xs">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
         <!-- Brand / Logo -->
-        <a href="<%= isDashboard ? '/home' : '/login' %>" class="flex items-center gap-3 group">
-            <div class="w-9 h-9 rounded-xl gradient-bg-primary flex items-center justify-center text-white shadow-md shadow-indigo-500/20 group-hover:scale-105 transition-transform">
-                <i class="fas fa-feather-alt text-base"></i>
+        <a href="<%= isLandingPage ? '/' : (loggedIn ? '/home' : '/') %>" class="flex items-center gap-2.5 sm:gap-3 group shrink-0">
+            <div class="w-9 h-9 rounded-full gradient-bg-primary flex items-center justify-center text-white shadow-md shadow-indigo-500/25 group-hover:scale-105 transition-transform">
+                <i class="fas fa-feather-alt text-sm"></i>
             </div>
             <div class="flex flex-col">
-                <span class="font-display font-extrabold text-lg md:text-xl tracking-tight text-journalText group-hover:text-journalAccent transition-colors">
+                <span class="font-display font-extrabold text-base sm:text-lg tracking-tight text-journalText group-hover:text-journalAccent transition-colors leading-tight">
                     Neer’s Chronicle
                 </span>
-                <span class="text-[10px] font-mono text-journalMuted uppercase tracking-widest -mt-1">
-                    <%= isDashboard ? 'Private Journal' : 'Portfolio & Labs' %>
+                <span class="text-[10px] font-mono text-journalMuted tracking-wide -mt-0.5 hidden sm:block lg:hidden xl:block">
+                    <% if (nav === 'admin') { %>
+                        Enterprise Control Center
+                    <% } else if (isLandingPage) { %>
+                        Sanctuary &middot; Essays &middot; Projects
+                    <% } else if (loggedIn) { %>
+                        Private Journal &amp; Sanctuary
+                    <% } else { %>
+                        Portfolio &amp; Public Archive
+                    <% } %>
                 </span>
             </div>
         </a>
 
-        <!-- Mobile Menu Toggle Button -->
-        <button id="menuToggle" class="md:hidden text-journalText hover:text-journalAccent text-xl transition-colors focus:outline-none p-2 rounded-xl bg-journalSurface border border-journalBorder" aria-label="Toggle Navigation Menu">
-            <i class="fas fa-bars"></i>
-        </button>
+        <!-- Mobile Right Controls (Theme + Hamburger below 1024px) -->
+        <div class="flex items-center gap-2 lg:hidden">
+            <button type="button" data-theme-toggle class="w-9 h-9 flex items-center justify-center rounded-full text-journalText bg-journalSurface border border-journalBorder hover:border-journalAccent hover:text-journalAccent transition-all shadow-xs" aria-label="Toggle Color Mode">
+                <i class="fas fa-moon text-xs"></i>
+            </button>
+            <button type="button" id="menuToggle"
+                    class="w-9 h-9 flex items-center justify-center rounded-xl text-journalText bg-journalSurface border border-journalBorder hover:border-journalAccent hover:text-journalAccent text-base transition-colors"
+                    aria-label="Open Navigation Menu" aria-expanded="false" aria-controls="mobileDrawer">
+                <i class="fas fa-bars"></i>
+            </button>
+        </div>
 
-        <!-- Main Desktop Navigation -->
-        <nav id="mainNav" class="hidden md:flex flex-row items-center gap-4 lg:gap-6">
-            <ul class="flex flex-row items-center gap-1 lg:gap-2 list-none p-0 m-0">
-                <% if (isDashboard) { %>
-                    <!-- Private Dashboard Navigation -->
-                    <li><a href="#journal" class="text-xs font-semibold text-journalText hover:text-journalAccent transition-colors py-2 px-3.5 rounded-full hover:bg-journalSurfaceSoft">Journal</a></li>
-                    <li><a href="#idols" class="text-xs font-semibold text-journalText hover:text-journalAccent transition-colors py-2 px-3.5 rounded-full hover:bg-journalSurfaceSoft">Mentors</a></li>
-                    <li><a href="#friends" class="text-xs font-semibold text-journalText hover:text-journalAccent transition-colors py-2 px-3.5 rounded-full hover:bg-journalSurfaceSoft">Circle</a></li>
-                    <li><a href="#life-saved" class="text-xs font-semibold text-journalText hover:text-journalAccent transition-colors py-2 px-3.5 rounded-full hover:bg-journalSurfaceSoft">Logbook</a></li>
-                    <li><a href="#photos" class="text-xs font-semibold text-journalText hover:text-journalAccent transition-colors py-2 px-3.5 rounded-full hover:bg-journalSurfaceSoft">Gallery</a></li>
+        <!-- Desktop Navigation (>= 1024px) -->
+        <nav id="mainNav" aria-label="Primary Navigation" class="hidden lg:flex items-center gap-1.5 xl:gap-3">
+            <ul class="flex items-center gap-1 list-none p-0 m-0">
+                <% if (minimalMode) { %>
+                    <li><a href="/" class="<%= deskBase %> <%= deskIdle %>">Home</a></li>
+                    <li><a href="/projects" class="<%= deskBase %> <%= nav === 'projects' ? deskActive : deskIdle %>">Projects</a></li>
+                    <li><a href="/contact" class="<%= deskBase %> <%= nav === 'contact' ? deskActive : deskIdle %>">Contact</a></li>
+                <% } else if (isLandingPage) { %>
+                    <li><a href="#top" data-nav-target="top" data-section-target="top" class="landing-nav-link smart-section-link <%= deskBase %> <%= deskActive %>">Home</a></li>
+                    <li><a href="#about" data-nav-target="about" data-section-target="about" class="landing-nav-link smart-section-link <%= deskBase %> <%= deskIdle %>">About</a></li>
+                    <li><a href="#blog" data-nav-target="blog" data-section-target="blog" class="landing-nav-link smart-section-link <%= deskBase %> <%= deskIdle %>">Blog</a></li>
+                    <li><a href="#videos" data-nav-target="videos" data-section-target="videos" class="landing-nav-link smart-section-link <%= deskBase %> <%= deskIdle %>">Videos</a></li>
+                    <li><a href="#gallery" data-nav-target="gallery" data-section-target="gallery" class="landing-nav-link smart-section-link <%= deskBase %> <%= deskIdle %>">Gallery</a></li>
+                    <li><a href="#projects" data-nav-target="projects" data-section-target="projects" class="landing-nav-link smart-section-link <%= deskBase %> <%= deskIdle %>">Projects</a></li>
+                <% } else if (!loggedIn) { %>
+                    <li><a href="/" class="<%= deskBase %> <%= deskIdle %>">Home</a></li>
+                    <li><a href="/projects" class="<%= deskBase %> <%= nav === 'projects' ? deskActive : deskIdle %>">Projects</a></li>
+                    <li><a href="/contact" class="<%= deskBase %> <%= pathStr === '/contact' ? deskActive : deskIdle %>">Contact</a></li>
+                    <li><a href="/anon-message" class="<%= deskBase %> <%= pathStr === '/anon-message' ? deskActive : deskIdle %>">Anon Message</a></li>
+                    <li><a href="/request-invitation" class="<%= deskBase %> <%= pathStr === '/request-invitation' ? deskActive : deskIdle %>">Invitation</a></li>
                 <% } else { %>
-                    <!-- Public Portfolio Navigation -->
-                    <li><a href="#learning" class="text-xs font-semibold text-journalText hover:text-journalAccent transition-colors py-2 px-3.5 rounded-full hover:bg-journalSurfaceSoft">Skills</a></li>
-                    <li><a href="#working" class="text-xs font-semibold text-journalText hover:text-journalAccent transition-colors py-2 px-3.5 rounded-full hover:bg-journalSurfaceSoft">Labs</a></li>
-                    <li><a href="#languages" class="text-xs font-semibold text-journalText hover:text-journalAccent transition-colors py-2 px-3.5 rounded-full hover:bg-journalSurfaceSoft">Languages</a></li>
-                    <li><a href="#projects" class="text-xs font-semibold text-journalText hover:text-journalAccent transition-colors py-2 px-3.5 rounded-full hover:bg-journalSurfaceSoft">Projects</a></li>
-                    <li>
-                        <a href="#login" class="text-xs font-semibold text-white gradient-bg-primary py-2 px-4 rounded-full shadow-sm hover:opacity-90 transition-all flex items-center gap-1.5">
-                            <i class="fas fa-lock text-[10px]"></i> Sign In
-                        </a>
+                    <!-- Authenticated Chronicle Navigation -->
+                    <li><a href="/home" class="<%= deskBase %> <%= nav === 'home' ? deskActive : deskIdle %>">Home</a></li>
+                    <li><a href="/home#journal" data-section-target="journal" class="smart-section-link <%= deskBase %> <%= nav === 'journal' ? deskActive : deskIdle %>">Journal</a></li>
+                    <li><a href="/projects" class="<%= deskBase %> <%= nav === 'projects' ? deskActive : deskIdle %>">Projects</a></li>
+                    <li><a href="/friendslist" class="<%= deskBase %> <%= nav === 'friends' ? deskActive : deskIdle %>">Friends</a></li>
+                    <li><a href="/idols" class="<%= deskBase %> <%= nav === 'inspirations' ? deskActive : deskIdle %>">Inspirations</a></li>
+                    <li class="hidden xl:block"><a href="/hustle" class="<%= deskBase %> <%= nav === 'hustle' ? deskActive : deskIdle %>">Hustle</a></li>
+                    <li class="hidden xl:block"><a href="/contact" class="<%= deskBase %> <%= pathStr === '/contact' ? deskActive : deskIdle %>">Contact</a></li>
+
+                    <!-- More Dropdown for Secondary Authenticated Pages -->
+                    <li class="relative" id="moreMenuWrapper">
+                        <button type="button" id="moreMenuBtn"
+                                class="<%= deskBase %> <%= ['dashboard', 'gallery'].includes(nav) ? deskActive : (['hustle', 'contact'].includes(nav) ? 'bg-indigo-500/15 text-journalAccent xl:bg-transparent xl:text-journalText' : deskIdle) %> inline-flex items-center gap-1 cursor-pointer"
+                                aria-expanded="false" aria-haspopup="true" aria-controls="moreMenuDropdown">
+                            <span>More</span>
+                            <i class="fas fa-chevron-down text-[10px]"></i>
+                        </button>
+                        <div id="moreMenuDropdown" role="menu"
+                             class="hidden absolute right-0 mt-2 w-52 rounded-2xl bg-journalSurface border border-journalBorder shadow-2xl p-2 space-y-1 z-[1100]">
+                            <a href="/hustle" role="menuitem" class="xl:hidden flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold <%= nav === 'hustle' ? 'bg-indigo-500/15 text-journalAccent' : 'text-journalText hover:bg-journalSurfaceSoft hover:text-journalAccent' %> transition-colors">
+                                <i class="fas fa-bolt w-4 text-center text-orange-500"></i> Hustle
+                            </a>
+                            <a href="/contact" role="menuitem" class="xl:hidden flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold <%= pathStr === '/contact' ? 'bg-indigo-500/15 text-journalAccent' : 'text-journalText hover:bg-journalSurfaceSoft hover:text-journalAccent' %> transition-colors">
+                                <i class="fas fa-envelope w-4 text-center text-sky-500"></i> Contact
+                            </a>
+                            <a href="/home#idols" data-section-target="idols" role="menuitem" class="smart-section-link flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-journalText hover:bg-journalSurfaceSoft hover:text-journalAccent transition-colors">
+                                <i class="fas fa-star w-4 text-center text-amber-500"></i> Mentors (Home)
+                            </a>
+                            <a href="/diary" role="menuitem" class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold <%= pathStr === '/diary' ? 'bg-indigo-500/15 text-journalAccent' : 'text-journalText hover:bg-journalSurfaceSoft hover:text-journalAccent' %> transition-colors">
+                                <i class="fas fa-feather-alt w-4 text-center text-indigo-500"></i> Diary Scratchpad
+                            </a>
+                            <a href="/dashboard" role="menuitem" class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold <%= nav === 'dashboard' ? 'bg-indigo-500/15 text-journalAccent' : 'text-journalText hover:bg-journalSurfaceSoft hover:text-journalAccent' %> transition-colors">
+                                <i class="fas fa-user-circle w-4 text-center text-purple-500"></i> My Dashboard
+                            </a>
+                            <a href="/" role="menuitem" class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-journalText hover:bg-journalSurfaceSoft hover:text-journalAccent transition-colors">
+                                <i class="fas fa-globe w-4 text-center text-teal-500"></i> Public Sanctuary
+                            </a>
+                            <a href="/anon-message" role="menuitem" class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold <%= pathStr === '/anon-message' ? 'bg-indigo-500/15 text-journalAccent' : 'text-journalText hover:bg-journalSurfaceSoft hover:text-journalAccent' %> transition-colors">
+                                <i class="fas fa-paper-plane w-4 text-center text-cyan-500"></i> Anonymous Message
+                            </a>
+                            <% if (canWriteJournal) { %>
+                                <a href="/friends-form" role="menuitem" class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold <%= pathStr === '/friends-form' ? 'bg-indigo-500/15 text-journalAccent' : 'text-journalText hover:bg-journalSurfaceSoft hover:text-journalAccent' %> transition-colors">
+                                    <i class="fas fa-user-plus w-4 text-center text-emerald-500"></i> Add Friend
+                                </a>
+                            <% } %>
+                        </div>
                     </li>
                 <% } %>
             </ul>
 
-            <div class="h-4 w-px bg-journalBorder mx-1 hidden lg:block"></div>
+            <div class="h-4 w-px bg-journalBorder mx-1"></div>
 
-            <div class="flex items-center gap-2">
-                <!-- Theme Toggle Button -->
-                <button id="themeToggleBtn" class="w-9 h-9 flex items-center justify-center rounded-xl text-journalText bg-journalSurface border border-journalBorder hover:border-journalAccent hover:text-journalAccent transition-all shadow-sm" aria-label="Toggle Color Mode">
-                    <i class="fas fa-moon text-sm"></i>
-                </button>
-
-                <% if (isDashboard) { %>
-                    <!-- Persistent Search Bar -->
-                    <form action="/search" method="GET" class="relative flex items-center w-40 lg:w-52">
-                        <input type="text" name="query" placeholder="Search entries..." required
-                               class="w-full text-xs font-body bg-journalSurface border border-journalBorder rounded-xl py-2 pl-3.5 pr-8 focus:outline-none focus:border-journalAccent text-journalText placeholder:text-journalMuted transition-all shadow-inner">
-                        <button type="submit" class="absolute right-3 text-journalMuted hover:text-journalAccent transition-colors" aria-label="Search">
-                            <i class="fas fa-search text-xs"></i>
+            <!-- Right Utilities -->
+            <div class="flex items-center gap-1.5 xl:gap-2">
+                <% if (isLandingPage) { %>
+                    <button type="button" id="landingSearchToggle" class="w-8 h-8 flex items-center justify-center rounded-full text-journalText bg-journalSurfaceSoft border border-journalBorder hover:border-journalAccent hover:text-journalAccent transition-colors" aria-label="Search Sanctuary Content">
+                        <i class="fas fa-search text-xs"></i>
+                    </button>
+                <% } else if (loggedIn && !minimalMode) { %>
+                    <form action="/search" method="GET" class="relative hidden xl:flex items-center w-40">
+                        <input type="text" name="query" placeholder="Search..." required aria-label="Search Chronicle"
+                               class="w-full text-xs font-body bg-journalSurfaceSoft border border-journalBorder rounded-full py-1.5 pl-3.5 pr-8 focus:outline-none focus:border-journalAccent text-journalText placeholder:text-journalMuted transition-all">
+                        <button type="submit" class="absolute right-3 text-journalMuted hover:text-journalAccent transition-colors" aria-label="Submit Search">
+                            <i class="fas fa-search text-[11px]"></i>
                         </button>
                     </form>
-
-                    <!-- Logout Button -->
-                    <a href="/logout" class="text-xs font-mono font-semibold bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 py-2 px-3.5 rounded-xl border border-red-500/20 transition-all flex items-center gap-1.5">
-                        <i class="fas fa-sign-out-alt text-xs"></i>
-                        <span class="hidden lg:inline">Sign Out</span>
+                    <a href="/search?query=" class="xl:hidden w-8 h-8 flex items-center justify-center rounded-full text-journalText bg-journalSurfaceSoft border border-journalBorder hover:border-journalAccent hover:text-journalAccent transition-colors" aria-label="Search Chronicle">
+                        <i class="fas fa-search text-xs"></i>
                     </a>
                 <% } %>
+
+                <% if (isLandingPage && loggedIn) { %>
+                    <a href="/home" class="text-xs font-semibold py-1.5 px-3 rounded-full text-journalText hover:text-journalAccent hover:bg-journalSurfaceSoft transition-all whitespace-nowrap">
+                        Chronicle
+                    </a>
+                    <a href="/dashboard" class="text-xs font-semibold py-1.5 px-3 rounded-full text-journalAccent bg-indigo-500/10 border border-indigo-500/25 hover:bg-indigo-500/20 transition-all whitespace-nowrap">
+                        Dashboard
+                    </a>
+                <% } %>
+
+                <% if (canSeeAdmin) { %>
+                    <a href="/admin" class="text-xs font-mono font-semibold py-1.5 px-3 rounded-full border transition-all flex items-center gap-1.5 whitespace-nowrap <%= nav === 'admin' ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-indigo-500/10 hover:bg-indigo-500/20 text-journalAccent border-indigo-500/25' %>">
+                        <i class="fas fa-shield-alt text-[11px]"></i>
+                        <span>Admin</span>
+                    </a>
+                <% } %>
+
+                <% if (!loggedIn) { %>
+                    <a href="/login" class="text-xs font-semibold py-1.5 px-3.5 rounded-full transition-all whitespace-nowrap <%= nav === 'login' ? deskActive : 'text-journalText bg-journalSurface border border-journalBorder hover:border-journalAccent' %>">
+                        Sign In
+                    </a>
+                    <% if (!minimalMode) { %>
+                        <a href="/signup" class="text-xs font-semibold text-white bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 py-1.5 px-3.5 rounded-full shadow-sm transition-all flex items-center gap-1.5 whitespace-nowrap">
+                            <i class="fas fa-user-plus text-[10px]"></i>
+                            <span>Create Account</span>
+                        </a>
+                    <% } %>
+                <% } else { %>
+                    <a href="/logout" class="text-xs font-mono font-semibold bg-red-500/10 hover:bg-red-500/20 text-red-500 py-1.5 px-3 rounded-full border border-red-500/25 transition-all flex items-center gap-1.5 whitespace-nowrap">
+                        <i class="fas fa-sign-out-alt text-[11px]"></i>
+                        <span>Sign Out</span>
+                    </a>
+                <% } %>
+
+                <!-- Theme Toggle Button -->
+                <button type="button" id="themeToggleBtn" data-theme-toggle class="w-8 h-8 flex items-center justify-center rounded-full text-journalText bg-journalSurface border border-journalBorder hover:border-journalAccent hover:text-journalAccent transition-all shadow-xs" aria-label="Toggle Color Mode">
+                    <i class="fas fa-moon text-xs"></i>
+                </button>
             </div>
         </nav>
     </div>
+
+    <% if (isLandingPage) { %>
+        <!-- Compact Quick Search Bar (toggled by Search icon) -->
+        <div id="landingSearchBar" class="hidden border-t border-journalBorder bg-journalSurface/95 backdrop-blur-xl px-6 py-3">
+            <div class="max-w-3xl mx-auto flex items-center gap-3">
+                <i class="fas fa-search text-journalMuted text-xs"></i>
+                <input type="text" id="landingSearchInput" placeholder="Filter essays, videos, projects, or gallery cards..."
+                       class="flex-1 text-xs sm:text-sm bg-transparent border-0 focus:outline-none text-journalText placeholder:text-journalMuted">
+                <button type="button" onclick="clearLandingSearch()" class="text-xs font-mono text-journalMuted hover:text-journalAccent">Clear</button>
+            </div>
+        </div>
+    <% } %>
 </header>
 
-<!-- Mobile Drawer Overlay Menu -->
-<div id="mobileDrawer" class="fixed inset-0 z-[999] bg-journalBg/95 backdrop-blur-xl flex flex-col items-center justify-center gap-6 p-8 transition-all duration-300 transform translate-x-full md:hidden">
-    <button id="drawerClose" class="absolute top-6 right-6 text-journalText hover:text-journalAccent text-2xl p-2 rounded-xl border border-journalBorder bg-journalSurface transition-colors" aria-label="Close Menu">
-        <i class="fas fa-times"></i>
-    </button>
-    <ul class="flex flex-col items-center gap-5 list-none p-0 m-0 w-full text-center">
-        <% if (isDashboard) { %>
-            <li><a href="#journal" class="drawer-link text-xl font-display font-bold text-journalText hover:text-journalAccent transition-colors">Journal</a></li>
-            <li><a href="#idols" class="drawer-link text-xl font-display font-bold text-journalText hover:text-journalAccent transition-colors">Mentors</a></li>
-            <li><a href="#friends" class="drawer-link text-xl font-display font-bold text-journalText hover:text-journalAccent transition-colors">Circle</a></li>
-            <li><a href="#life-saved" class="drawer-link text-xl font-display font-bold text-journalText hover:text-journalAccent transition-colors">Logbook</a></li>
-            <li><a href="#photos" class="drawer-link text-xl font-display font-bold text-journalText hover:text-journalAccent transition-colors">Gallery</a></li>
+<!-- Mobile Drawer Backdrop -->
+<div id="mobileDrawerBackdrop" class="fixed inset-0 z-[1090] bg-black/60 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300 lg:hidden" aria-hidden="true"></div>
+
+<!-- Spacious Slide-Out Mobile Drawer (< 1024px) -->
+<aside id="mobileDrawer" role="dialog" aria-modal="true" aria-label="Mobile Navigation"
+       class="fixed top-0 right-0 bottom-0 z-[1100] w-full max-w-xs sm:max-w-sm bg-journalSurface border-l border-journalBorder shadow-2xl flex flex-col justify-between p-6 overflow-y-auto transform translate-x-full transition-transform duration-300 lg:hidden">
+    <div class="space-y-6">
+        <div class="flex items-center justify-between border-b border-journalBorder pb-4">
+            <a href="<%= isLandingPage ? '/' : (loggedIn ? '/home' : '/') %>" class="flex items-center gap-2.5 drawer-link">
+                <div class="w-8 h-8 rounded-full gradient-bg-primary flex items-center justify-center text-white text-xs">
+                    <i class="fas fa-feather-alt"></i>
+                </div>
+                <span class="font-display font-extrabold text-base text-journalText">Neer’s Chronicle</span>
+            </a>
+            <button type="button" id="drawerClose" class="w-9 h-9 flex items-center justify-center rounded-xl text-journalText hover:text-journalAccent border border-journalBorder bg-journalSurfaceSoft transition-colors" aria-label="Close Navigation Menu">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+
+        <% if (loggedIn && !minimalMode) { %>
+            <form action="/search" method="GET" class="relative flex items-center">
+                <input type="text" name="query" placeholder="Search journal & friends..." required aria-label="Search Chronicle"
+                       class="w-full text-xs bg-journalSurfaceSoft border border-journalBorder rounded-xl py-2.5 pl-3.5 pr-9 focus:outline-none focus:border-journalAccent text-journalText placeholder:text-journalMuted">
+                <button type="submit" class="absolute right-3 text-journalMuted hover:text-journalAccent" aria-label="Submit Search">
+                    <i class="fas fa-search text-xs"></i>
+                </button>
+            </form>
+        <% } %>
+
+        <ul class="flex flex-col gap-1.5 list-none p-0 m-0">
+            <% if (minimalMode) { %>
+                <li><a href="/" class="<%= mobBase %> <%= mobIdle %>"><i class="fas fa-home w-5 text-center"></i> Home</a></li>
+                <li><a href="/projects" class="<%= mobBase %> <%= nav === 'projects' ? mobActive : mobIdle %>"><i class="fas fa-cubes w-5 text-center"></i> Projects</a></li>
+                <li><a href="/contact" class="<%= mobBase %> <%= nav === 'contact' ? mobActive : mobIdle %>"><i class="fas fa-envelope w-5 text-center"></i> Contact</a></li>
+            <% } else if (isLandingPage) { %>
+                <li><a href="#top" data-section-target="top" class="smart-section-link <%= mobBase %> <%= mobActive %>"><i class="fas fa-home w-5 text-center"></i> Home</a></li>
+                <li><a href="#about" data-section-target="about" class="smart-section-link <%= mobBase %> <%= mobIdle %>"><i class="fas fa-user w-5 text-center"></i> About</a></li>
+                <li><a href="#blog" data-section-target="blog" class="smart-section-link <%= mobBase %> <%= mobIdle %>"><i class="fas fa-pen-nib w-5 text-center"></i> Blog</a></li>
+                <li><a href="#videos" data-section-target="videos" class="smart-section-link <%= mobBase %> <%= mobIdle %>"><i class="fas fa-play-circle w-5 text-center"></i> Videos</a></li>
+                <li><a href="#gallery" data-section-target="gallery" class="smart-section-link <%= mobBase %> <%= mobIdle %>"><i class="fas fa-images w-5 text-center"></i> Gallery</a></li>
+                <li><a href="#projects" data-section-target="projects" class="smart-section-link <%= mobBase %> <%= mobIdle %>"><i class="fas fa-code w-5 text-center"></i> Projects</a></li>
+                <% if (loggedIn) { %>
+                    <li><a href="/home" class="<%= mobBase %> <%= mobIdle %>"><i class="fas fa-book-open w-5 text-center text-indigo-500"></i> Private Chronicle</a></li>
+                    <li><a href="/dashboard" class="<%= mobBase %> <%= mobIdle %>"><i class="fas fa-user-circle w-5 text-center text-purple-500"></i> My Dashboard</a></li>
+                <% } %>
+            <% } else if (!loggedIn) { %>
+                <li><a href="/" class="<%= mobBase %> <%= mobIdle %>"><i class="fas fa-home w-5 text-center"></i> Home</a></li>
+                <li><a href="/projects" class="<%= mobBase %> <%= nav === 'projects' ? mobActive : mobIdle %>"><i class="fas fa-cubes w-5 text-center"></i> Projects</a></li>
+                <li><a href="/contact" class="<%= mobBase %> <%= pathStr === '/contact' ? mobActive : mobIdle %>"><i class="fas fa-envelope w-5 text-center"></i> Contact</a></li>
+                <li><a href="/anon-message" class="<%= mobBase %> <%= pathStr === '/anon-message' ? mobActive : mobIdle %>"><i class="fas fa-paper-plane w-5 text-center"></i> Anonymous Message</a></li>
+                <li><a href="/request-invitation" class="<%= mobBase %> <%= pathStr === '/request-invitation' ? mobActive : mobIdle %>"><i class="fas fa-envelope-open-text w-5 text-center"></i> Request Invitation</a></li>
+            <% } else { %>
+                <li><a href="/home" class="<%= mobBase %> <%= nav === 'home' ? mobActive : mobIdle %>"><i class="fas fa-home w-5 text-center"></i> Home</a></li>
+                <li><a href="/home#journal" data-section-target="journal" class="smart-section-link <%= mobBase %> <%= nav === 'journal' ? mobActive : mobIdle %>"><i class="fas fa-book-open w-5 text-center"></i> Journal</a></li>
+                <li><a href="/diary" class="<%= mobBase %> <%= pathStr === '/diary' ? mobActive : mobIdle %>"><i class="fas fa-feather-alt w-5 text-center"></i> Diary Scratchpad</a></li>
+                <li><a href="/projects" class="<%= mobBase %> <%= nav === 'projects' ? mobActive : mobIdle %>"><i class="fas fa-cubes w-5 text-center"></i> Projects</a></li>
+                <li><a href="/home#idols" data-section-target="idols" class="smart-section-link <%= mobBase %> <%= mobIdle %>"><i class="fas fa-star w-5 text-center"></i> Mentors</a></li>
+                <li><a href="/friendslist" class="<%= mobBase %> <%= nav === 'friends' ? mobActive : mobIdle %>"><i class="fas fa-users w-5 text-center"></i> Friends / Circle</a></li>
+                <li><a href="/idols" class="<%= mobBase %> <%= nav === 'inspirations' ? mobActive : mobIdle %>"><i class="fas fa-compass w-5 text-center"></i> Inspirations</a></li>
+                <li><a href="/hustle" class="<%= mobBase %> <%= nav === 'hustle' ? mobActive : mobIdle %>"><i class="fas fa-fire w-5 text-center"></i> Hustle</a></li>
+                <li><a href="/dashboard" class="<%= mobBase %> <%= nav === 'dashboard' ? mobActive : mobIdle %>"><i class="fas fa-user-circle w-5 text-center"></i> My Dashboard</a></li>
+                <li><a href="/contact" class="<%= mobBase %> <%= pathStr === '/contact' ? mobActive : mobIdle %>"><i class="fas fa-envelope w-5 text-center"></i> Contact</a></li>
+                <li><a href="/anon-message" class="<%= mobBase %> <%= pathStr === '/anon-message' ? mobActive : mobIdle %>"><i class="fas fa-paper-plane w-5 text-center"></i> Anonymous Message</a></li>
+                <% if (canWriteJournal) { %>
+                    <li><a href="/friends-form" class="<%= mobBase %> <%= pathStr === '/friends-form' ? mobActive : mobIdle %>"><i class="fas fa-user-plus w-5 text-center"></i> Add Friend</a></li>
+                <% } %>
+                <li><a href="/" class="<%= mobBase %> <%= mobIdle %>"><i class="fas fa-globe w-5 text-center"></i> Public Sanctuary</a></li>
+            <% } %>
+
+            <% if (canSeeAdmin) { %>
+                <li><a href="/admin" class="<%= mobBase %> <%= nav === 'admin' ? mobActive : 'bg-indigo-500/10 text-indigo-500 border-indigo-500/20' %>"><i class="fas fa-shield-alt w-5 text-center"></i> Admin Portal</a></li>
+            <% } %>
+        </ul>
+    </div>
+
+    <!-- Bottom Drawer Actions -->
+    <div class="space-y-3 pt-6 border-t border-journalBorder mt-6">
+        <button type="button" data-theme-toggle class="w-full py-2.5 px-4 rounded-xl bg-journalSurfaceSoft border border-journalBorder text-xs font-mono font-bold text-journalText flex items-center justify-center gap-2">
+            <i class="fas fa-moon"></i> <span>Switch Light / Dark Mode</span>
+        </button>
+
+        <% if (!loggedIn) { %>
+            <a href="/login" class="drawer-link block w-full text-center py-2.5 px-4 rounded-xl bg-journalSurface border border-journalBorder text-xs font-bold text-journalText hover:border-journalAccent">
+                Sign In
+            </a>
+            <a href="/signup" class="drawer-link block w-full text-center py-2.5 px-4 rounded-xl gradient-bg-primary text-xs font-bold text-white shadow-md">
+                Create Account
+            </a>
         <% } else { %>
-            <li><a href="#learning" class="drawer-link text-xl font-display font-bold text-journalText hover:text-journalAccent transition-colors">Skills</a></li>
-            <li><a href="#working" class="drawer-link text-xl font-display font-bold text-journalText hover:text-journalAccent transition-colors">Labs</a></li>
-            <li><a href="#languages" class="drawer-link text-xl font-display font-bold text-journalText hover:text-journalAccent transition-colors">Languages</a></li>
-            <li><a href="#projects" class="drawer-link text-xl font-display font-bold text-journalText hover:text-journalAccent transition-colors">Projects</a></li>
-            <li><a href="#login" class="drawer-link text-xl font-display font-bold text-journalAccent transition-colors">Sign In</a></li>
+            <a href="/logout" class="drawer-link block w-full text-center py-2.5 px-4 rounded-xl bg-red-500/10 border border-red-500/25 text-xs font-mono font-bold text-red-500">
+                <i class="fas fa-sign-out-alt mr-1.5"></i> Sign Out
+            </a>
         <% } %>
-        
-        <% if (isDashboard) { %>
-            <li class="mt-4 w-full">
-                <a href="/logout" class="block font-semibold bg-red-500/10 text-red-600 dark:text-red-400 py-3 px-6 rounded-2xl border border-red-500/20 w-full text-center transition-all">
-                    Sign Out
-                </a>
-            </li>
-        <% } %>
-    </ul>
-</div>
+    </div>
+</aside>
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     const menuToggle = document.getElementById('menuToggle');
     const mobileDrawer = document.getElementById('mobileDrawer');
+    const backdrop = document.getElementById('mobileDrawerBackdrop');
     const drawerClose = document.getElementById('drawerClose');
-    const drawerLinks = document.querySelectorAll('.drawer-link');
+    const moreBtn = document.getElementById('moreMenuBtn');
+    const moreDropdown = document.getElementById('moreMenuDropdown');
 
-    if (menuToggle && mobileDrawer && drawerClose) {
-        menuToggle.addEventListener('click', function() {
-            mobileDrawer.classList.remove('translate-x-full');
+    function openDrawer() {
+        if (!mobileDrawer || !backdrop) return;
+        mobileDrawer.classList.remove('translate-x-full');
+        backdrop.classList.remove('opacity-0', 'pointer-events-none');
+        document.documentElement.style.overflow = 'hidden';
+        document.body.style.overflow = 'hidden';
+        if (menuToggle) menuToggle.setAttribute('aria-expanded', 'true');
+        if (drawerClose) drawerClose.focus();
+    }
+
+    function closeDrawer(restoreFocus) {
+        if (!mobileDrawer || !backdrop) return;
+        mobileDrawer.classList.add('translate-x-full');
+        backdrop.classList.add('opacity-0', 'pointer-events-none');
+        document.documentElement.style.overflow = '';
+        document.body.style.overflow = '';
+        if (menuToggle) {
+            menuToggle.setAttribute('aria-expanded', 'false');
+            if (restoreFocus) menuToggle.focus();
+        }
+    }
+
+    if (menuToggle) menuToggle.addEventListener('click', openDrawer);
+    if (drawerClose) drawerClose.addEventListener('click', () => closeDrawer(true));
+    if (backdrop) backdrop.addEventListener('click', () => closeDrawer(true));
+
+    document.querySelectorAll('#mobileDrawer .drawer-link').forEach(link => {
+        link.addEventListener('click', () => closeDrawer(false));
+    });
+
+    // Desktop "More" dropdown toggle
+    function closeMoreMenu() {
+        if (!moreDropdown || !moreBtn) return;
+        moreDropdown.classList.add('hidden');
+        moreBtn.setAttribute('aria-expanded', 'false');
+    }
+
+    if (moreBtn && moreDropdown) {
+        moreBtn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            const isHidden = moreDropdown.classList.contains('hidden');
+            moreDropdown.classList.toggle('hidden', !isHidden);
+            moreBtn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
         });
-        drawerClose.addEventListener('click', function() {
-            mobileDrawer.classList.add('translate-x-full');
-        });
-        drawerLinks.forEach(link => {
-            link.addEventListener('click', function() {
-                mobileDrawer.classList.add('translate-x-full');
-            });
+        document.addEventListener('click', function(e) {
+            if (!moreDropdown.contains(e.target) && !moreBtn.contains(e.target)) {
+                closeMoreMenu();
+            }
         });
     }
+
+    // Intelligent Section Routing: scroll smoothly if section exists on current page, otherwise navigate to route
+    document.querySelectorAll('.smart-section-link[data-section-target]').forEach(link => {
+        link.addEventListener('click', function(e) {
+            const targetId = this.getAttribute('data-section-target');
+            const targetEl = targetId ? document.getElementById(targetId) : null;
+            if (targetEl) {
+                e.preventDefault();
+                targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                if (window.history && window.history.pushState && window.location.hash !== '#' + targetId) {
+                    window.history.pushState(null, '', '#' + targetId);
+                }
+                closeDrawer(false);
+                closeMoreMenu();
+            }
+        });
+    });
+
+    // Global Escape key handler for drawer & dropdown
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') {
+            if (mobileDrawer && !mobileDrawer.classList.contains('translate-x-full')) {
+                closeDrawer(true);
+            }
+            closeMoreMenu();
+        }
+    });
 });
 </script>
-
