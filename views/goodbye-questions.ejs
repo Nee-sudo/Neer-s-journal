@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en" class="gb-html">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+    <title>All 100 Questions — Goodbye.</title>
+    <link rel="icon" type="image/x-icon" href="/img/icon.jpg">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <link rel="stylesheet" href="/css/goodbye-cinema.css?v=3">
+    <%- include('partials/goodbye-theme-init') %>
+</head>
+<body class="gb-body">
+    <div class="gb-stars" aria-hidden="true"></div>
+    <div class="gb-shell">
+
+        <!-- Navigation Bar -->
+        <header class="gb-nav">
+            <div class="gb-container">
+                <div class="gb-nav-inner">
+                    <a href="/goodbye/questions" class="gb-brand">
+                        <span class="gb-brand-mark"><i class="fas fa-feather-alt"></i></span>
+                        <span>Goodbye<span class="gb-brand-dot">.</span></span>
+                    </a>
+
+                    <nav aria-label="Primary Navigation">
+                        <ul class="gb-nav-links">
+                            <li><a href="#questions" class="gb-nav-link active">All Questions</a></li>
+                            <li><a href="#progress" class="gb-nav-link">My Progress</a></li>
+                            <li><a href="/goodbye/question/<%= progressSummary.currentQuestionNum %>#comments" class="gb-nav-link">Comments</a></li>
+                            <li><a href="/goodbye/logout" class="gb-nav-link"><i class="fas fa-sign-out-alt"></i> Lock</a></li>
+                            <% if (typeof isAdminNav !== 'undefined' && isAdminNav) { %>
+                                <li><a href="/goodbye/admin" class="gb-nav-link gb-nav-link--admin"><i class="fas fa-shield-alt"></i> Admin</a></li>
+                            <% } %>
+                        </ul>
+                    </nav>
+
+                    <div style="display:flex; align-items:center; gap:0.6rem;">
+                        <button type="button" class="gb-theme-toggle" data-gb-theme-toggle aria-label="Switch theme" aria-pressed="false">
+                            <i class="fas fa-sun"></i>
+                        </button>
+                        <button type="button" class="gb-mobile-toggle" id="gbMobileToggle" aria-label="Toggle Menu" aria-expanded="false" aria-controls="gbMobileMenu">
+                            <i class="fas fa-bars"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="gb-mobile-menu" id="gbMobileMenu">
+                    <a href="#questions" class="gb-nav-link active">All Questions</a>
+                    <a href="#progress" class="gb-nav-link">My Progress</a>
+                    <a href="/goodbye/question/<%= progressSummary.currentQuestionNum %>#comments" class="gb-nav-link">Comments</a>
+                    <a href="/goodbye/logout" class="gb-nav-link"><i class="fas fa-sign-out-alt"></i> Lock &amp; Exit</a>
+                    <% if (typeof isAdminNav !== 'undefined' && isAdminNav) { %>
+                        <a href="/goodbye/admin" class="gb-nav-link gb-nav-link--admin"><i class="fas fa-shield-alt"></i> Admin</a>
+                    <% } %>
+                </div>
+            </div>
+        </header>
+
+        <main style="flex:1; padding-top:clamp(1.75rem, 4vw, 2.75rem); padding-bottom:4rem;">
+            <!-- Header Intro -->
+            <div class="gb-container" style="margin-bottom:1.5rem;">
+                <span class="gb-eyebrow"><i class="fas fa-book-open"></i> Question Library</span>
+                <h1 style="font-family:var(--gb-font-serif); font-size:clamp(2rem, 4vw, 3.1rem); font-weight:700; margin:0.75rem 0 0.45rem; color:var(--gb-text); line-height:1.12;">
+                    100 Questions Before I Say Goodbye
+                </h1>
+                <p style="font-size:0.96rem; color:var(--gb-muted); max-width:660px; margin:0; line-height:1.65;">
+                    Every question is visible here in order. Select an unlocked card to open its private reading page and reflection notes. Answers unlock sequentially at <strong style="color:var(--gb-gold);"><%= progressSummary.releaseLabel %></strong> daily.
+                </p>
+                <% if (typeof postLoginMessage !== 'undefined' && postLoginMessage) { %>
+                    <div id="gbPostLoginMessage" class="gb-warning-note" style="max-width:860px; margin:1.25rem 0 0; padding:1rem 1.25rem;">
+                        <div style="font-family:var(--gb-font-mono); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.12em; color:var(--gb-gold); margin-bottom:0.3rem; font-weight:600;">
+                            <i class="fas fa-feather-alt"></i> A Note For You
+                        </div>
+                        <div style="white-space:pre-line; line-height:1.65;"><%= postLoginMessage %></div>
+                    </div>
+                <% } %>
+            </div>
+
+            <!-- Compact Premium Progress Component -->
+            <section id="progress" class="gb-container" style="scroll-margin-top:90px;">
+                <div class="gb-glass gb-progress-card">
+                    <div>
+                        <div style="font-family:var(--gb-font-mono); font-size:0.68rem; text-transform:uppercase; letter-spacing:0.12em; color:var(--gb-gold); margin-bottom:0.2rem;">
+                            Reading Journey
+                        </div>
+                        <div style="font-family:var(--gb-font-serif); font-size:1.65rem; font-weight:700; color:var(--gb-text); line-height:1.15;">
+                            Question <%= String(progressSummary.currentQuestionNum).padStart(2, '0') %> <span style="color:var(--gb-muted); font-size:1.1rem; font-weight:500;">/ 100</span>
+                        </div>
+                    </div>
+
+                    <div style="display:flex; flex-direction:column; gap:0.55rem; min-width:0;">
+                        <div class="gb-progress-track" role="progressbar" aria-valuenow="<%= progressSummary.percentComplete %>" aria-valuemin="0" aria-valuemax="100">
+                            <div class="gb-progress-fill" style="width:<%= progressSummary.percentComplete %>%"></div>
+                        </div>
+                        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:0.5rem; font-size:0.78rem; color:var(--gb-muted); font-family:var(--gb-font-mono);">
+                            <span>
+                                <strong style="color:var(--gb-text);"><%= progressSummary.readCount %></strong> <%= progressSummary.readCount === 1 ? 'Answer Read' : 'Answers Read' %>
+                                &nbsp;|&nbsp;
+                                <strong style="color:var(--gb-text);"><%= progressSummary.remainingCount %></strong> Remaining
+                            </span>
+                            <span><%= progressSummary.percentComplete %>% Complete</span>
+                        </div>
+                    </div>
+
+                    <div style="font-size:0.78rem; color:var(--gb-muted);">
+                        <div style="font-family:var(--gb-font-mono); font-size:0.66rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--gb-purple); margin-bottom:0.15rem;">
+                            <i class="far fa-clock"></i> Next Release
+                        </div>
+                        <div style="color:var(--gb-gold); font-weight:600;">Next answer available at <%= progressSummary.releaseLabel %>.</div>
+                        <% if (progressSummary.nextUnlockAt) { %>
+                            <div id="gbCountdownText" data-target-iso="<%= progressSummary.nextUnlockAt %>" style="font-family:var(--gb-font-mono); font-size:0.72rem; color:var(--gb-muted); margin-top:0.15rem;"></div>
+                        <% } %>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== ALL 100 QUESTIONS ONLY (NO ANSWERS, NO COMMENTS, NO CURIOSITY LABELS) ==================== -->
+            <section id="questions" class="gb-container" style="scroll-margin-top:80px;">
+                <div class="gb-filter-bar">
+                    <div class="gb-pill-group" role="navigation" aria-label="Question Number Ranges">
+                        <% sections.forEach(function(sec) { %>
+                            <a href="#<%= sec.id %>" class="gb-pill">
+                                <span style="width:7px; height:7px; border-radius:50%; background:<%= sec.accent %>;"></span>
+                                <span><%= sec.rangeLabel %></span>
+                            </a>
+                        <% }); %>
+                    </div>
+
+                    <div class="gb-pill-group" role="group" aria-label="Filter by Status">
+                        <button type="button" class="gb-pill active" data-filter="all">All (100)</button>
+                        <button type="button" class="gb-pill" data-filter="unlocked">Unlocked</button>
+                        <button type="button" class="gb-pill" data-filter="read">Read (<%= progressSummary.readCount %>)</button>
+                        <button type="button" class="gb-pill" data-filter="locked">Locked</button>
+                    </div>
+                </div>
+
+                <% sections.forEach(function(sec) { %>
+                    <section id="<%= sec.id %>" class="gb-tier-section" data-section-block>
+                        <div class="gb-tier-header">
+                            <div class="gb-tier-title-wrap">
+                                <div class="gb-tier-icon" style="background:<%= sec.accentSoft %>; border:1px solid <%= sec.accentBorder %>; color:<%= sec.accent %>; font-family:var(--gb-font-mono); font-size:0.85rem; font-weight:700;">
+                                    <%= String(sec.partNumber).padStart(2, '0') %>
+                                </div>
+                                <div>
+                                    <h2 class="gb-tier-title">Questions <%= sec.rangeLabel %></h2>
+                                </div>
+                            </div>
+                            <span style="font-family:var(--gb-font-mono); font-size:0.72rem; color:var(--gb-muted); padding:0.35rem 0.8rem; border-radius:9999px; border:1px solid var(--gb-border); background:rgba(255,255,255,0.025);">
+                                <%= sec.questions.filter(q => q.isRead).length %> / <%= sec.questions.length %> Read
+                            </span>
+                        </div>
+
+                        <div class="gb-questions-grid">
+                            <% sec.questions.forEach(function(q) { %>
+                                <% const numStr = String(q.num).padStart(2, '0'); %>
+                                <% if (q.unlocked) { %>
+                                    <a href="/goodbye/question/<%= q.num %>"
+                                       class="gb-q-card <%= q.isRead ? 'is-read' : 'is-unlocked' %>"
+                                       data-q-status="<%= q.status %>"
+                                       style="--tier-accent:<%= sec.accent %>; --tier-border:<%= sec.accentBorder %>;">
+                                        <div class="gb-q-card-top">
+                                            <span class="gb-q-num" style="background:<%= sec.accentSoft %>; color:<%= sec.accent %>; border:1px solid <%= sec.accentBorder %>;">
+                                                Q<%= numStr %>
+                                            </span>
+                                            <span class="gb-q-status <%= q.isRead ? 'read' : 'unlocked' %>">
+                                                <i class="fas <%= q.isRead ? 'fa-check-circle' : 'fa-unlock-alt' %>"></i>
+                                                <%= q.isRead ? 'Read' : 'Unlocked' %>
+                                            </span>
+                                        </div>
+                                        <h3 class="gb-q-text"><%= q.question %></h3>
+                                        <div class="gb-q-footer">
+                                            <span class="gb-q-level">Question <%= numStr %></span>
+                                            <span class="gb-q-action"><%= q.isRead ? 'Re-read Answer' : 'Read Answer' %> &rarr;</span>
+                                        </div>
+                                    </a>
+                                <% } else { %>
+                                    <button type="button"
+                                            class="gb-q-card is-locked"
+                                            data-q-status="locked"
+                                            data-locked-num="<%= q.num %>"
+                                            data-prev-num="<%= q.num - 1 %>"
+                                            style="text-align:left; --tier-accent:<%= sec.accent %>; --tier-border:<%= sec.accentBorder %>;">
+                                        <div class="gb-q-card-top">
+                                            <span class="gb-q-num" style="background:rgba(255,255,255,0.05); color:var(--gb-muted); border:1px solid var(--gb-border);">
+                                                Q<%= numStr %>
+                                            </span>
+                                            <span class="gb-q-status locked">
+                                                <i class="fas fa-lock"></i> Locked
+                                            </span>
+                                        </div>
+                                        <h3 class="gb-q-text"><%= q.question %></h3>
+                                        <div class="gb-q-footer">
+                                            <span class="gb-q-level">Question <%= numStr %></span>
+                                            <span style="font-family:var(--gb-font-mono); font-size:0.68rem; color:var(--gb-muted);">Unlocks at <%= progressSummary.releaseLabel %></span>
+                                        </div>
+                                    </button>
+                                <% } %>
+                            <% }); %>
+                        </div>
+                    </section>
+                <% }); %>
+            </section>
+        </main>
+
+        <footer class="gb-footer">
+            <div class="gb-container" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.75rem;">
+                <div><span style="font-family:var(--gb-font-serif); font-size:1.1rem; font-weight:700; color:var(--gb-text);">Goodbye<span style="color:var(--gb-gold);">.</span></span> &nbsp;&copy; 2026 Neeraj Chauhan</div>
+                <div style="font-family:var(--gb-font-mono); font-size:0.7rem; display:flex; gap:1.1rem;">
+                    <a href="#questions" style="color:var(--gb-muted); text-decoration:none;">Top &uarr;</a>
+                    <a href="/privacy" style="color:var(--gb-muted); text-decoration:none;">Privacy Policy</a>
+                    <a href="/goodbye/logout" style="color:var(--gb-muted); text-decoration:none;">Lock &amp; Exit</a>
+                </div>
+            </div>
+        </footer>
+    </div>
+
+    <div id="gbToast" class="gb-toast" role="status" aria-live="polite">
+        <i class="fas fa-lock" style="color:var(--gb-gold);"></i>
+        <span id="gbToastText"></span>
+    </div>
+
+    <script>
+    (function() {
+        const mobBtn = document.getElementById('gbMobileToggle');
+        const mobMenu = document.getElementById('gbMobileMenu');
+        if (mobBtn && mobMenu) {
+            mobBtn.addEventListener('click', () => {
+                const open = mobMenu.classList.toggle('open');
+                mobBtn.setAttribute('aria-expanded', String(open));
+            });
+            mobMenu.querySelectorAll('a').forEach(a => a.addEventListener('click', () => mobMenu.classList.remove('open')));
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById('gbToast');
+            const text = document.getElementById('gbToastText');
+            if (!toast || !text) return;
+            text.textContent = msg;
+            toast.classList.add('visible');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.remove('visible'), 4200);
+        }
+
+        document.querySelectorAll('[data-locked-num]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const qNum = btn.getAttribute('data-locked-num');
+                const prevNum = btn.getAttribute('data-prev-num');
+                showToast(`Question ${String(qNum).padStart(2, '0')} is locked. Read Question ${String(prevNum).padStart(2, '0')} first — the next answer unlocks at 12:30 AM.`);
+            });
+        });
+
+        document.querySelectorAll('[data-filter]').forEach(pill => {
+            pill.addEventListener('click', () => {
+                document.querySelectorAll('[data-filter]').forEach(p => p.classList.remove('active'));
+                pill.classList.add('active');
+                const mode = pill.getAttribute('data-filter');
+                document.querySelectorAll('[data-q-status]').forEach(card => {
+                    const st = card.getAttribute('data-q-status');
+                    card.style.display = (mode === 'all' || st === mode) ? '' : 'none';
+                });
+                document.querySelectorAll('[data-section-block]').forEach(sec => {
+                    const hasVisible = Array.from(sec.querySelectorAll('[data-q-status]')).some(c => c.style.display !== 'none');
+                    sec.style.display = hasVisible ? '' : 'none';
+                });
+            });
+        });
+
+        const cdEl = document.getElementById('gbCountdownText');
+        if (cdEl) {
+            const targetMs = new Date(cdEl.getAttribute('data-target-iso')).getTime();
+            const tick = () => {
+                const diff = targetMs - Date.now();
+                if (diff <= 0) {
+                    cdEl.textContent = 'Next answer is now available — refresh to open.';
+                    return;
+                }
+                const hrs = Math.floor(diff / 3600000);
+                const mins = Math.floor((diff % 3600000) / 60000);
+                const secs = Math.floor((diff % 60000) / 1000);
+                cdEl.textContent = `Unlocks in ${String(hrs).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+            };
+            tick();
+            setInterval(tick, 1000);
+        }
+    })();
+    </script>
+    <%- include('partials/goodbye-theme-script') %>
+</body>
+</html>

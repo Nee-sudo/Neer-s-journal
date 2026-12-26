@@ -1,0 +1,44 @@
+<script>
+  (function() {
+    if (window.__gbThemeInit) return;
+    window.__gbThemeInit = true;
+
+    function syncThemeButtons(theme) {
+      var isLight = theme === 'light';
+      document.querySelectorAll('[data-gb-theme-toggle]').forEach(function(btn) {
+        btn.setAttribute('aria-pressed', String(isLight));
+        btn.setAttribute('title', isLight ? 'Switch to dark mode' : 'Switch to light mode');
+        btn.setAttribute('aria-label', isLight ? 'Switch to dark mode' : 'Switch to light mode');
+        var icon = btn.querySelector('i');
+        if (icon) {
+          icon.className = isLight ? 'fas fa-moon' : 'fas fa-sun';
+        }
+        var label = btn.querySelector('[data-gb-theme-label]');
+        if (label) {
+          label.textContent = isLight ? 'Dark Mode' : 'Light Mode';
+        }
+      });
+    }
+
+    function applyTheme(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      if (theme === 'dark') {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
+      try { localStorage.setItem('theme', theme); } catch (_) {}
+      syncThemeButtons(theme);
+    }
+
+    var current = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+    syncThemeButtons(current);
+
+    document.querySelectorAll('[data-gb-theme-toggle]').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        var now = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+        applyTheme(now === 'light' ? 'dark' : 'light');
+      });
+    });
+  })();
+</script>

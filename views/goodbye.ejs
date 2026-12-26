@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en" class="gb-html">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+    <meta name="description" content="Private access verification for Goodbye.">
+    <title>Goodbye. — Private Access</title>
+    <link rel="icon" type="image/x-icon" href="/img/icon.jpg">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <link rel="stylesheet" href="/css/goodbye-cinema.css?v=3">
+    <%- include('partials/goodbye-theme-init') %>
+</head>
+<body class="gb-body">
+    <div class="gb-stars" aria-hidden="true"></div>
+    <div class="gb-shell">
+
+        <!-- Minimal Brand Header (No questions, progress, or comments before verification) -->
+        <header class="gb-nav">
+            <div class="gb-container">
+                <div class="gb-nav-inner">
+                    <a href="/goodbye" class="gb-brand">
+                        <span class="gb-brand-mark"><i class="fas fa-feather-alt"></i></span>
+                        <span>Goodbye<span class="gb-brand-dot">.</span></span>
+                    </a>
+                    <div style="display:flex; align-items:center; gap:0.6rem;">
+                        <button type="button" class="gb-theme-toggle" data-gb-theme-toggle aria-label="Switch theme" aria-pressed="false">
+                            <i class="fas fa-sun"></i>
+                        </button>
+                        <% if (typeof isAdminNav !== 'undefined' && isAdminNav) { %>
+                            <a href="/goodbye/admin" class="gb-nav-link gb-nav-link--admin"><i class="fas fa-shield-alt"></i> Admin</a>
+                        <% } %>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <main style="flex:1; display:flex; flex-direction:column; justify-content:center;">
+            <!-- ==================== WELCOME & DOB VERIFICATION GATE ONLY ==================== -->
+            <section class="gb-hero" style="padding-top:clamp(2.5rem, 6vw, 4.5rem); padding-bottom:clamp(2rem, 5vw, 3.5rem);">
+                <div class="gb-hero-orb" aria-hidden="true"></div>
+                <div class="gb-container">
+                    <div class="gb-hero-grid">
+                        <div>
+                            <span class="gb-eyebrow">
+                                <i class="fas fa-lock"></i> Private Personal Letter
+                            </span>
+                            <h1 class="gb-hero-title">
+                                100 Questions. Some Memories. <span class="gb-accent-gold">A Few Unanswered Things.</span>
+                            </h1>
+                            <p class="gb-hero-copy" style="margin-bottom:0;">
+                                <%= introText %>
+                            </p>
+                        </div>
+
+                        <!-- Date-of-Birth Verification Card -->
+                        <div class="gb-glass gb-access-card">
+                            <div style="display:flex; align-items:center; gap:0.75rem; margin-bottom:1rem;">
+                                <span style="width:40px; height:40px; border-radius:12px; background:var(--gb-gold-soft); border:1px solid var(--gb-gold-border); display:inline-flex; align-items:center; justify-content:center; color:var(--gb-gold); flex-shrink:0;">
+                                    <i class="fas fa-key"></i>
+                                </span>
+                                <div>
+                                    <div style="font-family:var(--gb-font-mono); font-size:0.68rem; text-transform:uppercase; letter-spacing:0.12em; color:var(--gb-gold);">
+                                        Access Verification
+                                    </div>
+                                    <h2 style="font-family:var(--gb-font-serif); font-size:1.45rem; margin:0; color:var(--gb-text);">
+                                        Verify Before You Enter
+                                    </h2>
+                                </div>
+                            </div>
+
+                            <p style="font-size:0.88rem; color:var(--gb-muted); margin:0 0 1.25rem; line-height:1.65;">
+                                Please enter the required date of birth to confirm access and continue to the private letter.
+                            </p>
+
+                            <form id="gbDobForm" style="display:flex; flex-direction:column; gap:1rem;" novalidate>
+                                <div>
+                                    <label for="gbDobInput" style="display:block; font-family:var(--gb-font-mono); font-size:0.68rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--gb-muted); margin-bottom:0.45rem;">
+                                        Date of Birth
+                                    </label>
+                                    <input id="gbDobInput" name="dob" type="date" required class="gb-input" style="color-scheme: dark;">
+                                </div>
+                                <button type="submit" id="gbDobSubmit" class="gb-btn-gold" style="width:100%;">
+                                    <span>Continue</span> <i class="fas fa-arrow-right"></i>
+                                </button>
+                                <div id="gbDobFeedback" role="alert" style="font-size:0.82rem; min-height:1.25em; line-height:1.45;"></div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Transparent Privacy Notice (Required on /goodbye gate) -->
+            <section id="privacy-notice" class="gb-container" style="padding-bottom:3.5rem;">
+                <div class="gb-glass" style="padding:1.5rem 1.75rem;">
+                    <div style="display:flex; align-items:center; gap:0.7rem; margin-bottom:0.65rem;">
+                        <span style="width:30px; height:30px; border-radius:9px; background:rgba(167,139,250,0.14); color:var(--gb-purple); display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;">
+                            <i class="fas fa-shield-alt"></i>
+                        </span>
+                        <div>
+                            <h2 style="font-family:var(--gb-font-serif); font-size:1.1rem; margin:0; color:var(--gb-text);">Privacy Notice</h2>
+                            <div style="font-family:var(--gb-font-mono); font-size:0.64rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--gb-muted);">Transparent Analytics Disclosure</div>
+                        </div>
+                    </div>
+                    <p style="font-size:0.82rem; color:var(--gb-muted); margin:0 0 0.55rem; line-height:1.65;">
+                        To understand how this page is accessed, limited visit analytics are recorded exclusively for the site administrator inside a protected dashboard (including upon successful verification using server-side <code>ipinfo.io</code> lookup): approximate location from public IP geolocation (IPs are <strong style="color:var(--gb-text);">truncated/anonymized</strong> to IPv4 <code>/24</code> or IPv6 <code>/48</code> — never claiming an exact residential address), login status, reading activity, and coarse device/browser type. Zero browser fingerprinting, zero covert tracking, and no VPN/proxy bypass. Unavailable lookups are recorded as <strong style="color:var(--gb-text);">Unknown</strong>.
+                    </p>
+                    <p style="font-size:0.78rem; color:var(--gb-muted); margin:0;">
+                        Geographic analytics are kept separate from notes and reading progress and retained for <strong style="color:var(--gb-text);"><%= Number(retentionDays) === 0 ? 'manual deletion only' : (retentionDays + ' day(s)') %></strong>.
+                        <a href="/privacy" style="color:var(--gb-gold); text-decoration:underline; margin-left:0.3rem;">Privacy Policy</a>
+                        &middot;
+                        <a href="/contact" style="color:var(--gb-gold); text-decoration:underline;">Request Deletion</a>
+                    </p>
+                </div>
+            </section>
+        </main>
+
+        <footer class="gb-footer">
+            <div class="gb-container" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.75rem;">
+                <div><span style="font-family:var(--gb-font-serif); font-size:1.1rem; font-weight:700; color:var(--gb-text);">Goodbye<span style="color:var(--gb-gold);">.</span></span> &nbsp;&copy; 2026 Neeraj Chauhan</div>
+                <div style="font-family:var(--gb-font-mono); font-size:0.7rem; display:flex; gap:1.1rem;">
+                    <a href="/privacy" style="color:var(--gb-muted); text-decoration:none;">Privacy Policy</a>
+                    <a href="/contact" style="color:var(--gb-muted); text-decoration:none;">Contact</a>
+                </div>
+            </div>
+        </footer>
+    </div>
+
+    <script>
+    (function() {
+        const csrfToken = '<%= csrfToken %>';
+        const form = document.getElementById('gbDobForm');
+        const input = document.getElementById('gbDobInput');
+        const btn = document.getElementById('gbDobSubmit');
+        const fb = document.getElementById('gbDobFeedback');
+
+        if (!form) return;
+        form.addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const dob = (input.value || '').trim();
+            if (!dob) {
+                fb.textContent = 'Please select a valid date of birth.';
+                fb.style.color = 'var(--gb-danger)';
+                return;
+            }
+
+            btn.disabled = true;
+            fb.textContent = 'Verifying...';
+            fb.style.color = 'var(--gb-muted)';
+
+            async function getClientPublicIp() {
+                // Same public IP discovery pattern as Throw_text (api.ipify.org), with short timeout
+                // and graceful fallback. The ipinfo.io lookup runs strictly server-side using the .env token.
+                const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                const timer = controller ? setTimeout(() => controller.abort(), 2000) : null;
+                try {
+                    const r = await fetch('https://api.ipify.org?format=json', {
+                        method: 'GET',
+                        signal: controller ? controller.signal : undefined
+                    });
+                    if (!r.ok) return null;
+                    const j = await r.json();
+                    return (j && typeof j.ip === 'string') ? j.ip.trim() : null;
+                } catch (_) {
+                    return null;
+                } finally {
+                    if (timer) clearTimeout(timer);
+                }
+            }
+
+            try {
+                const clientPublicIp = await getClientPublicIp();
+                const res = await fetch('/api/goodbye/verify', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'CSRF-Token': csrfToken },
+                    body: JSON.stringify({ dob, clientPublicIp })
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    fb.textContent = data.error || 'Incorrect date of birth. Access was not granted.';
+                    fb.style.color = 'var(--gb-danger)';
+                    btn.disabled = false;
+                    return;
+                }
+                fb.textContent = data.success || 'Access verified.';
+                fb.style.color = 'var(--gb-success)';
+                window.location.href = data.redirectUrl || '/goodbye/questions';
+            } catch (_) {
+                fb.textContent = 'Network error. Please try again.';
+                fb.style.color = 'var(--gb-danger)';
+                btn.disabled = false;
+            }
+        });
+    })();
+    </script>
+    <%- include('partials/goodbye-theme-script') %>
+</body>
+</html>

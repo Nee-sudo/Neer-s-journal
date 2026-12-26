@@ -413,18 +413,52 @@ function installInMemoryAdapter(User, isInMemoryFn) {
 
             if (opType === 'findOneAndUpdate' || opType === 'findByIdAndUpdate') {
                 let index = collection.findIndex(doc => matchesFilter(doc, filter));
-                if (index === -1 && options.upsert) {
-                    const newDoc = { _id: filter._id || new mongoose.Types.ObjectId(), createdAt: new Date() };
-                    collection.push(newDoc);
+                const isInsert = index === -1 && Boolean(options.upsert);
+                if (isInsert) {
+                    const baseDoc = { _id: filter._id || new mongoose.Types.ObjectId(), createdAt: new Date() };
+                    for (const [k, v] of Object.entries(filter)) {
+                        if (!k.startsWith('$') && (typeof v !== 'object' || v === null || v instanceof mongoose.Types.ObjectId)) {
+                            baseDoc[k] = v;
+                        }
+                    }
+                    collection.push(baseDoc);
                     index = collection.length - 1;
                 }
                 if (index !== -1) {
+                    const target = collection[index];
                     if (update) {
-                        if (update.$set) Object.assign(collection[index], update.$set);
-                        else Object.assign(collection[index], update);
+                        const hasOperators = Object.keys(update).some(k => k.startsWith('$'));
+                        if (!hasOperators) {
+                            Object.assign(target, update);
+                        } else {
+                            if (isInsert && update.$setOnInsert) {
+                                Object.assign(target, update.$setOnInsert);
+                            }
+                            if (update.$set) {
+                                Object.assign(target, update.$set);
+                            }
+                            if (update.$max) {
+                                for (const [field, val] of Object.entries(update.$max)) {
+                                    if (target[field] === undefined || val > target[field]) {
+                                        target[field] = val;
+                                    }
+                                }
+                            }
+                            if (update.$addToSet) {
+                                for (const [field, val] of Object.entries(update.$addToSet)) {
+                                    if (!Array.isArray(target[field])) target[field] = [];
+                                    const values = (val && typeof val === 'object' && Array.isArray(val.$each)) ? val.$each : [val];
+                                    for (const entry of values) {
+                                        if (!target[field].some(existing => String(existing) === String(entry))) {
+                                            target[field].push(entry);
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                    collection[index].updatedAt = new Date();
-                    return attachModelMethods(collection[index], modelName);
+                    target.updatedAt = new Date();
+                    return attachModelMethods(target, modelName);
                 }
                 return null;
             }

@@ -13,6 +13,18 @@
             <p class="text-sm font-reading text-journalMuted leading-relaxed">
                 We never store card numbers, CVVs, or UPI PINs. Private media assets are kept outside public static routes and streamed only after server-side authorization.
             </p>
+            <div class="pt-4 border-t border-journalBorder space-y-2.5">
+                <h2 class="font-display text-lg font-bold text-journalText m-0">/goodbye Page Analytics &amp; Privacy</h2>
+                <p class="text-sm font-reading text-journalMuted leading-relaxed m-0">
+                    When you visit <code>/goodbye</code>, we collect approximate country-level location (and region, city, or timezone when available from public IP geolocation), login status (guest vs. signed in), reading activity (pages visited and reading progress), and coarse device/browser type.
+                </p>
+                <p class="text-sm font-reading text-journalMuted leading-relaxed m-0">
+                    We do <strong>not</strong> retain full raw IP addresses (addresses are truncated to IPv4 <code>/24</code> or IPv6 <code>/48</code>), never claim to identify an exact residential address or precise physical location, do not use browser fingerprinting or covert tracking, and do not attempt to bypass VPNs or proxies. When geolocation is unavailable, the visit is recorded as <strong>Unknown</strong>.
+                </p>
+                <p class="text-sm font-reading text-journalMuted leading-relaxed m-0">
+                    Geographic analytics are stored separately from visitor comments and reading progress, are accessible only to the administrator inside the protected <code>/goodbye/admin</code> dashboard, and are subject to configurable retention and deletion controls. To request deletion of your data or notes, please <a href="/contact" class="text-journalAccent underline underline-offset-2">contact the administrator</a>.
+                </p>
+            </div>
             <a href="/" class="btn-secondary text-xs">&larr; Return to Sanctuary</a>
         </div>
     </main>

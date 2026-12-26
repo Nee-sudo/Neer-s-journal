@@ -46,6 +46,7 @@ const createContentRouter = require('./routes/contentRoutes');
 const createCheckoutRouter = require('./routes/checkoutRoutes');
 const createDashboardRouter = require('./routes/dashboardRoutes');
 const createAdminContentRouter = require('./routes/adminContentRoutes');
+const createGoodbyeRouter = require('./routes/goodbyeRoutes');
 
 // MongoDB Connection and Offline/Mock Fallback Configuration
 mongoose.set('bufferCommands', false); // fail fast
@@ -560,7 +561,8 @@ app.use((req, res, next) => {
     else if (reqPath.startsWith('/search')) res.locals.activeNav = 'search';
     else if (reqPath.startsWith('/dashboard') || reqPath.startsWith('/account')) res.locals.activeNav = 'dashboard';
     else if (reqPath.startsWith('/content') || reqPath.startsWith('/checkout')) res.locals.activeNav = 'gallery';
-    else if (reqPath.startsWith('/admin')) res.locals.activeNav = 'admin';
+    else if (reqPath.startsWith('/admin') || reqPath.startsWith('/goodbye/admin')) res.locals.activeNav = 'admin';
+    else if (reqPath.startsWith('/goodbye')) res.locals.activeNav = 'goodbye';
     else if (reqPath.startsWith('/login')) res.locals.activeNav = 'login';
     else if (reqPath.startsWith('/signup') || reqPath.startsWith('/register') || reqPath.startsWith('/request-invitation')) res.locals.activeNav = 'signup';
     else if (reqPath.startsWith('/reset-password') || reqPath.startsWith('/verify-email')) res.locals.activeNav = 'auth';
@@ -1688,6 +1690,7 @@ app.use(createContentRouter({ getPortfolioData }));
 app.use(createCheckoutRouter());
 app.use(createDashboardRouter());
 app.use(createAdminContentRouter());
+app.use(createGoodbyeRouter());
 
 function resolveSafeLocalImage(url, fallback) {
     const raw = String(url || '').trim();
