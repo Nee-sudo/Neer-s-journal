@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
-    <title>All 100 Questions — Goodbye.</title>
+    <title>Questions — Goodbye.</title>
     <link rel="icon" type="image/x-icon" href="/img/icon.jpg">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
     <link rel="stylesheet" href="/css/goodbye-cinema.css?v=3">
@@ -26,8 +26,7 @@
                     <nav aria-label="Primary Navigation">
                         <ul class="gb-nav-links">
                             <li><a href="#questions" class="gb-nav-link active">All Questions</a></li>
-                            <li><a href="#progress" class="gb-nav-link">My Progress</a></li>
-                            <li><a href="/goodbye/question/<%= progressSummary.currentQuestionNum %>#comments" class="gb-nav-link">Comments</a></li>
+                            <li><a href="#schedule" class="gb-nav-link">Schedule</a></li>
                             <li><a href="/goodbye/logout" class="gb-nav-link"><i class="fas fa-sign-out-alt"></i> Lock</a></li>
                             <% if (typeof isAdminNav !== 'undefined' && isAdminNav) { %>
                                 <li><a href="/goodbye/admin" class="gb-nav-link gb-nav-link--admin"><i class="fas fa-shield-alt"></i> Admin</a></li>
@@ -47,8 +46,7 @@
 
                 <div class="gb-mobile-menu" id="gbMobileMenu">
                     <a href="#questions" class="gb-nav-link active">All Questions</a>
-                    <a href="#progress" class="gb-nav-link">My Progress</a>
-                    <a href="/goodbye/question/<%= progressSummary.currentQuestionNum %>#comments" class="gb-nav-link">Comments</a>
+                    <a href="#schedule" class="gb-nav-link">Schedule</a>
                     <a href="/goodbye/logout" class="gb-nav-link"><i class="fas fa-sign-out-alt"></i> Lock &amp; Exit</a>
                     <% if (typeof isAdminNav !== 'undefined' && isAdminNav) { %>
                         <a href="/goodbye/admin" class="gb-nav-link gb-nav-link--admin"><i class="fas fa-shield-alt"></i> Admin</a>
@@ -62,10 +60,10 @@
             <div class="gb-container" style="margin-bottom:1.5rem;">
                 <span class="gb-eyebrow"><i class="fas fa-book-open"></i> Question Library</span>
                 <h1 style="font-family:var(--gb-font-serif); font-size:clamp(2rem, 4vw, 3.1rem); font-weight:700; margin:0.75rem 0 0.45rem; color:var(--gb-text); line-height:1.12;">
-                    100 Questions Before I Say Goodbye
+                    Questions Before I Say Goodbye
                 </h1>
-                <p style="font-size:0.96rem; color:var(--gb-muted); max-width:660px; margin:0; line-height:1.65;">
-                    Every question is visible here in order. Select an unlocked card to open its private reading page and reflection notes. Answers unlock sequentially at <strong style="color:var(--gb-gold);"><%= progressSummary.releaseLabel %></strong> daily.
+                <p style="font-size:0.96rem; color:var(--gb-muted); max-width:680px; margin:0; line-height:1.65;">
+                    Select an unlocked card during the nightly reading window to open its private answer page and notes. Each question unblocks at <strong style="color:var(--gb-gold);"><%= progressSummary.releaseLabel %></strong> and read questions lock again at <strong style="color:var(--gb-gold);"><%= progressSummary.lockLabel %></strong>.
                 </p>
                 <% if (typeof postLoginMessage !== 'undefined' && postLoginMessage) { %>
                     <div id="gbPostLoginMessage" class="gb-warning-note" style="max-width:860px; margin:1.25rem 0 0; padding:1rem 1.25rem;">
@@ -77,15 +75,15 @@
                 <% } %>
             </div>
 
-            <!-- Compact Premium Progress Component -->
-            <section id="progress" class="gb-container" style="scroll-margin-top:90px;">
+            <!-- Compact Reading Window & Schedule Card (No total count exposed) -->
+            <section id="schedule" class="gb-container" style="scroll-margin-top:90px;">
                 <div class="gb-glass gb-progress-card">
                     <div>
                         <div style="font-family:var(--gb-font-mono); font-size:0.68rem; text-transform:uppercase; letter-spacing:0.12em; color:var(--gb-gold); margin-bottom:0.2rem;">
-                            Reading Journey
+                            Reading Window
                         </div>
-                        <div style="font-family:var(--gb-font-serif); font-size:1.65rem; font-weight:700; color:var(--gb-text); line-height:1.15;">
-                            Question <%= String(progressSummary.currentQuestionNum).padStart(2, '0') %> <span style="color:var(--gb-muted); font-size:1.1rem; font-weight:500;">/ 100</span>
+                        <div style="font-family:var(--gb-font-serif); font-size:1.55rem; font-weight:700; color:var(--gb-text); line-height:1.15;">
+                            <%= progressSummary.windowOpen ? 'Open Now' : 'Closed Until Night' %>
                         </div>
                     </div>
 
@@ -93,106 +91,95 @@
                         <div class="gb-progress-track" role="progressbar" aria-valuenow="<%= progressSummary.percentComplete %>" aria-valuemin="0" aria-valuemax="100">
                             <div class="gb-progress-fill" style="width:<%= progressSummary.percentComplete %>%"></div>
                         </div>
-                        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:0.5rem; font-size:0.78rem; color:var(--gb-muted); font-family:var(--gb-font-mono);">
-                            <span>
-                                <strong style="color:var(--gb-text);"><%= progressSummary.readCount %></strong> <%= progressSummary.readCount === 1 ? 'Answer Read' : 'Answers Read' %>
-                                &nbsp;|&nbsp;
-                                <strong style="color:var(--gb-text);"><%= progressSummary.remainingCount %></strong> Remaining
-                            </span>
-                            <span><%= progressSummary.percentComplete %>% Complete</span>
+                        <div style="font-size:0.78rem; color:var(--gb-muted); font-family:var(--gb-font-mono);">
+                            Unblocks at <strong style="color:var(--gb-text);"><%= progressSummary.releaseLabel %></strong>
+                            &nbsp;|&nbsp;
+                            Read answers lock again at <strong style="color:var(--gb-text);"><%= progressSummary.lockLabel %></strong>
+                            (<%= progressSummary.timeZone %>)
                         </div>
                     </div>
 
                     <div style="font-size:0.78rem; color:var(--gb-muted);">
-                        <div style="font-family:var(--gb-font-mono); font-size:0.66rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--gb-purple); margin-bottom:0.15rem;">
-                            <i class="far fa-clock"></i> Next Release
-                        </div>
-                        <div style="color:var(--gb-gold); font-weight:600;">Next answer available at <%= progressSummary.releaseLabel %>.</div>
-                        <% if (progressSummary.nextUnlockAt) { %>
-                            <div id="gbCountdownText" data-target-iso="<%= progressSummary.nextUnlockAt %>" style="font-family:var(--gb-font-mono); font-size:0.72rem; color:var(--gb-muted); margin-top:0.15rem;"></div>
+                        <% if (progressSummary.windowOpen && progressSummary.windowCloseAt) { %>
+                            <div style="font-family:var(--gb-font-mono); font-size:0.66rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--gb-success); margin-bottom:0.15rem;">
+                                <i class="far fa-clock"></i> Window Closes At
+                            </div>
+                            <div style="color:var(--gb-gold); font-weight:600;"><%= progressSummary.lockLabel %></div>
+                            <div id="gbCountdownText" data-target-iso="<%= progressSummary.windowCloseAt %>" data-mode="close" style="font-family:var(--gb-font-mono); font-size:0.72rem; color:var(--gb-muted); margin-top:0.15rem;"></div>
+                        <% } else if (progressSummary.nextUnlockAt) { %>
+                            <div style="font-family:var(--gb-font-mono); font-size:0.66rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--gb-purple); margin-bottom:0.15rem;">
+                                <i class="far fa-clock"></i> Next Opening
+                            </div>
+                            <div style="color:var(--gb-gold); font-weight:600;"><%= progressSummary.releaseLabel %></div>
+                            <div id="gbCountdownText" data-target-iso="<%= progressSummary.nextUnlockAt %>" data-mode="open" style="font-family:var(--gb-font-mono); font-size:0.72rem; color:var(--gb-muted); margin-top:0.15rem;"></div>
+                        <% } else { %>
+                            <div style="color:var(--gb-gold); font-weight:600;">Daily: <%= progressSummary.releaseLabel %> &ndash; <%= progressSummary.lockLabel %></div>
                         <% } %>
                     </div>
                 </div>
             </section>
 
-            <!-- ==================== ALL 100 QUESTIONS ONLY (NO ANSWERS, NO COMMENTS, NO CURIOSITY LABELS) ==================== -->
+            <!-- ==================== ALL QUESTIONS (NO COUNTS, NO NUMBERS ON CARDS, NO ANSWERS, NO CURIOSITY LABELS) ==================== -->
             <section id="questions" class="gb-container" style="scroll-margin-top:80px;">
                 <div class="gb-filter-bar">
-                    <div class="gb-pill-group" role="navigation" aria-label="Question Number Ranges">
-                        <% sections.forEach(function(sec) { %>
-                            <a href="#<%= sec.id %>" class="gb-pill">
-                                <span style="width:7px; height:7px; border-radius:50%; background:<%= sec.accent %>;"></span>
-                                <span><%= sec.rangeLabel %></span>
-                            </a>
-                        <% }); %>
-                    </div>
-
                     <div class="gb-pill-group" role="group" aria-label="Filter by Status">
-                        <button type="button" class="gb-pill active" data-filter="all">All (100)</button>
+                        <button type="button" class="gb-pill active" data-filter="all">All</button>
                         <button type="button" class="gb-pill" data-filter="unlocked">Unlocked</button>
-                        <button type="button" class="gb-pill" data-filter="read">Read (<%= progressSummary.readCount %>)</button>
+                        <button type="button" class="gb-pill" data-filter="read">Read</button>
                         <button type="button" class="gb-pill" data-filter="locked">Locked</button>
                     </div>
                 </div>
 
                 <% sections.forEach(function(sec) { %>
-                    <section id="<%= sec.id %>" class="gb-tier-section" data-section-block>
-                        <div class="gb-tier-header">
-                            <div class="gb-tier-title-wrap">
-                                <div class="gb-tier-icon" style="background:<%= sec.accentSoft %>; border:1px solid <%= sec.accentBorder %>; color:<%= sec.accent %>; font-family:var(--gb-font-mono); font-size:0.85rem; font-weight:700;">
-                                    <%= String(sec.partNumber).padStart(2, '0') %>
-                                </div>
-                                <div>
-                                    <h2 class="gb-tier-title">Questions <%= sec.rangeLabel %></h2>
-                                </div>
-                            </div>
-                            <span style="font-family:var(--gb-font-mono); font-size:0.72rem; color:var(--gb-muted); padding:0.35rem 0.8rem; border-radius:9999px; border:1px solid var(--gb-border); background:rgba(255,255,255,0.025);">
-                                <%= sec.questions.filter(q => q.isRead).length %> / <%= sec.questions.length %> Read
-                            </span>
-                        </div>
-
+                    <section id="<%= sec.id %>" class="gb-tier-section" data-section-block style="padding-top:1.75rem;">
                         <div class="gb-questions-grid">
                             <% sec.questions.forEach(function(q) { %>
-                                <% const numStr = String(q.num).padStart(2, '0'); %>
                                 <% if (q.unlocked) { %>
                                     <a href="/goodbye/question/<%= q.num %>"
                                        class="gb-q-card <%= q.isRead ? 'is-read' : 'is-unlocked' %>"
-                                       data-q-status="<%= q.status %>"
+                                       data-q-status="<%= q.isRead ? 'read' : 'unlocked' %>"
                                        style="--tier-accent:<%= sec.accent %>; --tier-border:<%= sec.accentBorder %>;">
-                                        <div class="gb-q-card-top">
-                                            <span class="gb-q-num" style="background:<%= sec.accentSoft %>; color:<%= sec.accent %>; border:1px solid <%= sec.accentBorder %>;">
-                                                Q<%= numStr %>
-                                            </span>
+                                        <div class="gb-q-card-top" style="justify-content:flex-end;">
                                             <span class="gb-q-status <%= q.isRead ? 'read' : 'unlocked' %>">
                                                 <i class="fas <%= q.isRead ? 'fa-check-circle' : 'fa-unlock-alt' %>"></i>
-                                                <%= q.isRead ? 'Read' : 'Unlocked' %>
+                                                <%= q.isRead ? 'Open until 9:00 AM' : 'Unlocked' %>
                                             </span>
                                         </div>
                                         <h3 class="gb-q-text"><%= q.question %></h3>
-                                        <div class="gb-q-footer">
-                                            <span class="gb-q-level">Question <%= numStr %></span>
+                                        <div class="gb-q-footer" style="justify-content:flex-end;">
                                             <span class="gb-q-action"><%= q.isRead ? 'Re-read Answer' : 'Read Answer' %> &rarr;</span>
                                         </div>
                                     </a>
+                                <% } else if (q.relocked) { %>
+                                    <button type="button"
+                                            class="gb-q-card is-locked"
+                                            data-q-status="locked"
+                                            data-relocked="true"
+                                            style="text-align:left; --tier-accent:<%= sec.accent %>; --tier-border:<%= sec.accentBorder %>;">
+                                        <div class="gb-q-card-top" style="justify-content:flex-end;">
+                                            <span class="gb-q-status locked">
+                                                <i class="fas fa-lock"></i> Locked (Read)
+                                            </span>
+                                        </div>
+                                        <h3 class="gb-q-text"><%= q.question %></h3>
+                                        <div class="gb-q-footer" style="justify-content:flex-end;">
+                                            <span style="font-family:var(--gb-font-mono); font-size:0.68rem; color:var(--gb-muted);">Closed at <%= progressSummary.lockLabel %></span>
+                                        </div>
+                                    </button>
                                 <% } else { %>
                                     <button type="button"
                                             class="gb-q-card is-locked"
                                             data-q-status="locked"
-                                            data-locked-num="<%= q.num %>"
-                                            data-prev-num="<%= q.num - 1 %>"
+                                            data-locked-msg="true"
                                             style="text-align:left; --tier-accent:<%= sec.accent %>; --tier-border:<%= sec.accentBorder %>;">
-                                        <div class="gb-q-card-top">
-                                            <span class="gb-q-num" style="background:rgba(255,255,255,0.05); color:var(--gb-muted); border:1px solid var(--gb-border);">
-                                                Q<%= numStr %>
-                                            </span>
+                                        <div class="gb-q-card-top" style="justify-content:flex-end;">
                                             <span class="gb-q-status locked">
                                                 <i class="fas fa-lock"></i> Locked
                                             </span>
                                         </div>
                                         <h3 class="gb-q-text"><%= q.question %></h3>
-                                        <div class="gb-q-footer">
-                                            <span class="gb-q-level">Question <%= numStr %></span>
-                                            <span style="font-family:var(--gb-font-mono); font-size:0.68rem; color:var(--gb-muted);">Unlocks at <%= progressSummary.releaseLabel %></span>
+                                        <div class="gb-q-footer" style="justify-content:flex-end;">
+                                            <span style="font-family:var(--gb-font-mono); font-size:0.68rem; color:var(--gb-muted);">Opens at <%= progressSummary.releaseLabel %></span>
                                         </div>
                                     </button>
                                 <% } %>
@@ -243,11 +230,15 @@
             toastTimer = setTimeout(() => toast.classList.remove('visible'), 4200);
         }
 
-        document.querySelectorAll('[data-locked-num]').forEach(btn => {
+        document.querySelectorAll('[data-relocked]').forEach(btn => {
             btn.addEventListener('click', () => {
-                const qNum = btn.getAttribute('data-locked-num');
-                const prevNum = btn.getAttribute('data-prev-num');
-                showToast(`Question ${String(qNum).padStart(2, '0')} is locked. Read Question ${String(prevNum).padStart(2, '0')} first — the next answer unlocks at 12:30 AM.`);
+                showToast('This answer has already been read and was locked again at 9:00 AM.');
+            });
+        });
+
+        document.querySelectorAll('[data-locked-msg]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                showToast('This answer is locked. Questions unlock sequentially between 12:30 AM and 9:00 AM.');
             });
         });
 
@@ -270,16 +261,18 @@
         const cdEl = document.getElementById('gbCountdownText');
         if (cdEl) {
             const targetMs = new Date(cdEl.getAttribute('data-target-iso')).getTime();
+            const mode = cdEl.getAttribute('data-mode');
             const tick = () => {
                 const diff = targetMs - Date.now();
                 if (diff <= 0) {
-                    cdEl.textContent = 'Next answer is now available — refresh to open.';
+                    cdEl.textContent = mode === 'close' ? 'Window closed — refresh page.' : 'Reading window is open — refresh to view.';
                     return;
                 }
                 const hrs = Math.floor(diff / 3600000);
                 const mins = Math.floor((diff % 3600000) / 60000);
                 const secs = Math.floor((diff % 60000) / 1000);
-                cdEl.textContent = `Unlocks in ${String(hrs).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+                const prefix = mode === 'close' ? 'Locks in' : 'Opens in';
+                cdEl.textContent = `${prefix} ${String(hrs).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
             };
             tick();
             setInterval(tick, 1000);

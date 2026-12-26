@@ -925,12 +925,14 @@ function createGoodbyeRouter() {
                 postLoginMessage: (cfg && cfg.postLoginMessage) ? cfg.postLoginMessage : '',
                 progressSummary: {
                     currentQuestionNum: releaseState.currentQuestionNum,
-                    readCount: releaseState.readCount,
-                    remainingCount: releaseState.remainingCount,
+                    windowOpen: releaseState.windowOpen,
                     percentComplete: releaseState.percentComplete,
+                    readCount: releaseState.readCount,
                     nextUnlockAt: releaseState.nextUnlockAt,
+                    windowCloseAt: releaseState.windowCloseAt,
                     timeZone: releaseState.timeZone,
-                    releaseLabel: releaseState.releaseLabel
+                    releaseLabel: releaseState.releaseLabel,
+                    lockLabel: releaseState.lockLabel
                 },
                 sections: releaseState.neutralSections
             });
@@ -960,18 +962,20 @@ function createGoodbyeRouter() {
                 status: s.status,
                 unlocked: s.unlocked,
                 isRead: s.isRead,
-                unlocksAt: s.unlocksAt ? s.unlocksAt.toISOString() : null
+                relocked: Boolean(s.relocked),
+                unlocksAt: s.unlocksAt ? s.unlocksAt.toISOString() : null,
+                locksAt: s.locksAt ? s.locksAt.toISOString() : null
             }));
 
             return res.json({
                 questions,
                 progress: {
                     currentQuestionNum: releaseState.currentQuestionNum,
-                    readCount: releaseState.readCount,
-                    remainingCount: releaseState.remainingCount,
-                    percentComplete: releaseState.percentComplete,
+                    windowOpen: releaseState.windowOpen,
                     nextUnlockAt: releaseState.nextUnlockAt,
+                    windowCloseAt: releaseState.windowCloseAt,
                     releaseLabel: releaseState.releaseLabel,
+                    lockLabel: releaseState.lockLabel,
                     timeZone: releaseState.timeZone
                 }
             });
@@ -1025,6 +1029,7 @@ function createGoodbyeRouter() {
                 return res.status(403).render('goodbye-question', {
                     csrfToken: req.csrfToken ? req.csrfToken() : '',
                     locked: true,
+                    relocked: Boolean(currentStatus && currentStatus.relocked),
                     questionMeta: {
                         num: questionData.num,
                         question: questionData.question,
@@ -1034,16 +1039,18 @@ function createGoodbyeRouter() {
                     },
                     answer: null,
                     readAtLabel: null,
+                    locksAtIso: null,
+                    locksAtLabel: null,
                     unlocksAtIso: currentStatus && currentStatus.unlocksAt ? currentStatus.unlocksAt.toISOString() : null,
                     unlockTimeLabel,
                     nextQuestionStatus: null,
                     prevNum: (num > 1 && releaseState.statuses[num - 2]?.unlocked) ? num - 1 : null,
                     progressSummary: {
                         currentQuestionNum: releaseState.currentQuestionNum,
-                        readCount: releaseState.readCount,
-                        remainingCount: releaseState.remainingCount,
+                        windowOpen: releaseState.windowOpen,
                         percentComplete: releaseState.percentComplete,
                         releaseLabel: releaseState.releaseLabel,
+                        lockLabel: releaseState.lockLabel,
                         timeZone: releaseState.timeZone
                     },
                     comments: []
@@ -1091,9 +1098,11 @@ function createGoodbyeRouter() {
             // Strictly scope comments to THIS question only
             const comments = await GoodbyeComment.find({ questionNum: num }).sort({ createdAt: -1 }).limit(50);
 
+            const updatedCurrentStatus = releaseState.statuses.find(s => s.num === num);
             return res.render('goodbye-question', {
                 csrfToken: req.csrfToken ? req.csrfToken() : '',
                 locked: false,
+                relocked: false,
                 readerNoteMessage: (cfg && cfg.readerNoteMessage) ? cfg.readerNoteMessage : '',
                 questionMeta: {
                     num: questionData.num,
@@ -1105,6 +1114,10 @@ function createGoodbyeRouter() {
                 },
                 answer: questionData.answer,
                 readAtLabel: formatDisplayDateTime(readAtDate, releaseState.timeZone),
+                locksAtIso: updatedCurrentStatus && updatedCurrentStatus.locksAt ? updatedCurrentStatus.locksAt.toISOString() : releaseState.windowCloseAt,
+                locksAtLabel: updatedCurrentStatus && updatedCurrentStatus.locksAt
+                    ? formatDisplayDateTime(updatedCurrentStatus.locksAt, releaseState.timeZone)
+                    : (releaseState.windowCloseAt ? formatDisplayDateTime(releaseState.windowCloseAt, releaseState.timeZone) : null),
                 unlocksAtIso: nextStatus && nextStatus.unlocksAt ? nextStatus.unlocksAt.toISOString() : null,
                 unlockTimeLabel: nextStatus && nextStatus.unlocksAt
                     ? formatDisplayDateTime(nextStatus.unlocksAt, releaseState.timeZone)
@@ -1118,13 +1131,13 @@ function createGoodbyeRouter() {
                         ? formatDisplayDateTime(nextStatus.unlocksAt, releaseState.timeZone)
                         : null
                 } : null,
-                prevNum: num > 1 ? num - 1 : null,
+                prevNum: (num > 1 && releaseState.statuses[num - 2]?.unlocked) ? num - 1 : null,
                 progressSummary: {
                     currentQuestionNum: releaseState.currentQuestionNum,
-                    readCount: releaseState.readCount,
-                    remainingCount: releaseState.remainingCount,
+                    windowOpen: releaseState.windowOpen,
                     percentComplete: releaseState.percentComplete,
                     releaseLabel: releaseState.releaseLabel,
+                    lockLabel: releaseState.lockLabel,
                     timeZone: releaseState.timeZone
                 },
                 comments: (comments || []).map(c => ({

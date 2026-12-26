@@ -17,7 +17,12 @@ const {
     lookupIpGeolocation,
     clearGeoCache
 } = require('../services/geoService');
-const { getNextReleaseAt } = require('../services/goodbyeReleaseService');
+const {
+    getNextReleaseAt,
+    getNextLockAt,
+    isInsideReadingWindow,
+    evaluateReleaseState
+} = require('../services/goodbyeReleaseService');
 
 async function getCsrf(agent) {
     const res = await agent.get('/api/csrf-token').expect(200);
@@ -150,7 +155,7 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
             }
         });
 
-        it('calculates the next 12:30 AM IST release window strictly after readAt', () => {
+        it('calculates the next 12:30 AM unlock, 9:00 AM re-lock, and reading window accurately in IST', () => {
             // 2026-12-25T18:00:00Z = 2026-12-25 23:30 IST -> next release is 2026-12-26 00:30 IST (2026-12-25T19:00:00Z)
             const next1 = getNextReleaseAt(new Date('2026-12-25T18:00:00Z'), 'Asia/Kolkata');
             expect(next1.toISOString()).toBe('2026-12-25T19:00:00.000Z');
@@ -158,6 +163,50 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
             // 2026-12-25T19:05:00Z = 2026-12-26 00:35 IST -> next release is 2026-12-27 00:30 IST (2026-12-26T19:00:00Z)
             const next2 = getNextReleaseAt(new Date('2026-12-25T19:05:00Z'), 'Asia/Kolkata');
             expect(next2.toISOString()).toBe('2026-12-26T19:00:00.000Z');
+
+            // Next 9:00 AM IST after 02:00 AM IST (2026-12-25T20:30:00Z) -> same morning 09:00 IST (2026-12-26T03:30:00Z)
+            const lock1 = getNextLockAt(new Date('2026-12-25T20:30:00Z'), 'Asia/Kolkata');
+            expect(lock1.toISOString()).toBe('2026-12-26T03:30:00.000Z');
+
+            // Window open checks: 00:30 <= IST < 09:00
+            expect(isInsideReadingWindow(new Date('2026-12-25T18:59:00Z'), 'Asia/Kolkata')).toBe(false); // 00:29 IST
+            expect(isInsideReadingWindow(new Date('2026-12-25T19:00:00Z'), 'Asia/Kolkata')).toBe(true);  // 00:30 IST
+            expect(isInsideReadingWindow(new Date('2026-12-26T03:29:00Z'), 'Asia/Kolkata')).toBe(true);  // 08:59 IST
+            expect(isInsideReadingWindow(new Date('2026-12-26T03:30:00Z'), 'Asia/Kolkata')).toBe(false); // 09:00 IST
+            expect(isInsideReadingWindow(new Date('2026-12-26T13:52:00Z'), 'Asia/Kolkata')).toBe(false); // 19:22 IST
+
+            // Full state machine lifecycle
+            // 1. Daytime with no reads -> Q1 locked until 12:30 AM
+            const sDay = evaluateReleaseState(null, new Date('2026-12-26T13:52:00Z'), 'Asia/Kolkata');
+            expect(sDay.windowOpen).toBe(false);
+            expect(sDay.statuses[0].unlocked).toBe(false);
+
+            // 2. 00:30 AM IST -> Q1 unlocked, Q2 locked
+            const sOpen = evaluateReleaseState(null, new Date('2026-12-25T19:00:00Z'), 'Asia/Kolkata');
+            expect(sOpen.windowOpen).toBe(true);
+            expect(sOpen.statuses[0].unlocked).toBe(true);
+            expect(sOpen.statuses[1].unlocked).toBe(false);
+
+            // 3. Q1 read at 02:00 IST -> still open at 04:00 IST; Q2 locked
+            const progQ1 = { questionsRead: [{ num: 1, readAt: new Date('2026-12-25T20:30:00Z') }] };
+            const sSameMorning = evaluateReleaseState(progQ1, new Date('2026-12-25T22:30:00Z'), 'Asia/Kolkata');
+            expect(sSameMorning.statuses[0].unlocked).toBe(true);
+            expect(sSameMorning.statuses[0].relocked).toBe(false);
+            expect(sSameMorning.statuses[1].unlocked).toBe(false);
+
+            // 4. At 09:00 AM IST same day -> Q1 RE-LOCKED permanently!
+            const sAtNine = evaluateReleaseState(progQ1, new Date('2026-12-26T03:30:00Z'), 'Asia/Kolkata');
+            expect(sAtNine.windowOpen).toBe(false);
+            expect(sAtNine.statuses[0].unlocked).toBe(false);
+            expect(sAtNine.statuses[0].relocked).toBe(true);
+            expect(sAtNine.statuses[1].unlocked).toBe(false);
+
+            // 5. Next night 00:30 AM IST -> Q1 stays RE-LOCKED; Q2 UNLOCKED!
+            const sNextNight = evaluateReleaseState(progQ1, new Date('2026-12-26T19:00:00Z'), 'Asia/Kolkata');
+            expect(sNextNight.windowOpen).toBe(true);
+            expect(sNextNight.statuses[0].unlocked).toBe(false);
+            expect(sNextNight.statuses[0].relocked).toBe(true);
+            expect(sNextNight.statuses[1].unlocked).toBe(true);
         });
     });
 
@@ -173,7 +222,7 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
                 .expect(200);
 
             // Welcome gate content present
-            expect(gate.text).toContain('100 Questions. Some Memories.');
+            expect(gate.text).toContain('I Am Ready to Say Thank You');
             expect(gate.text).toContain('Verify Before You Enter');
             expect(gate.text).toContain('Privacy Notice');
             expect(gate.text).toContain('truncated/anonymized');
@@ -209,85 +258,112 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
             await agent.post('/api/goodbye/progress').set('CSRF-Token', csrf).send({ section: 'intro', percentComplete: 10 }).expect(401);
         });
 
-        it('5-9. Wrong DOB denied; correct DOB unlocks /goodbye/questions, hides ranking labels, blocks Q2 & Q50, restores session, and logout locks again', async () => {
-            const agent = request.agent(app);
+        it('5-9. Wrong DOB denied; correct DOB unlocks /goodbye/questions, hides counts/numbers/ranking labels, enforces 12:30 AM–9:00 AM window & 9:00 AM re-lock, and logout locks again', async () => {
+            jest.useFakeTimers({
+                doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'hrtime', 'performance']
+            });
+            try {
+                // Set clock to 01:30 AM IST (inside 12:30 AM – 9:00 AM reading window)
+                jest.setSystemTime(new Date('2026-12-25T20:00:00.000Z'));
 
-            // 5. Wrong DOB returns 403 and keeps questions hidden
-            const badRes = await verifyDob(agent, '1999-12-31');
-            expect(badRes.status).toBe(403);
-            expect(badRes.body.error).toContain('Incorrect date of birth');
-            expect(await GoodbyeVisit.countDocuments({ loginStatus: 'logged_in' })).toBe(0);
-            const stillBlocked = await agent.get('/goodbye/questions').expect(302);
-            expect(stillBlocked.headers.location).toBe('/goodbye');
-            await agent.get('/api/goodbye/questions').expect(401);
+                const agent = request.agent(app);
 
-            // 6. Correct DOB verifies session, tracks successful DOB login, and redirects to /goodbye/questions
-            const goodCsrf = await getCsrf(agent);
-            const goodRes = await agent.post('/api/goodbye/verify')
-                .set('CSRF-Token', goodCsrf)
-                .set('x-vercel-ip-country', 'IN')
-                .set('x-vercel-ip-city', 'Bengaluru')
-                .send({ dob: '2000-01-15', clientPublicIp: '103.21.244.88' });
-            expect(goodRes.status).toBe(200);
-            expect(goodRes.body.verified).toBe(true);
-            expect(goodRes.body.redirectUrl).toBe('/goodbye/questions');
+                // 5. Wrong DOB returns 403 and keeps questions hidden
+                const badRes = await verifyDob(agent, '1999-12-31');
+                expect(badRes.status).toBe(403);
+                expect(badRes.body.error).toContain('Incorrect date of birth');
+                expect(await GoodbyeVisit.countDocuments({ loginStatus: 'logged_in' })).toBe(0);
+                const stillBlocked = await agent.get('/goodbye/questions').expect(302);
+                expect(stillBlocked.headers.location).toBe('/goodbye');
+                await agent.get('/api/goodbye/questions').expect(401);
 
-            const loginVisits = await GoodbyeVisit.find({ loginStatus: 'logged_in' });
-            expect(loginVisits.length).toBe(1);
-            expect(loginVisits[0].username).toBe('DOB Verified');
-            expect(loginVisits[0].pagesVisited).toContain('/goodbye/login-success');
-            expect(loginVisits[0].truncatedIp).toBe('103.21.244.0/24');
-            expect(JSON.stringify(loginVisits[0])).not.toContain('103.21.244.88');
-            expect(loginVisits[0].countryCode).toBe('IN');
+                // 6. Correct DOB verifies session, tracks successful DOB login, and redirects to /goodbye/questions
+                const goodCsrf = await getCsrf(agent);
+                const goodRes = await agent.post('/api/goodbye/verify')
+                    .set('CSRF-Token', goodCsrf)
+                    .set('x-vercel-ip-country', 'IN')
+                    .set('x-vercel-ip-city', 'Bengaluru')
+                    .send({ dob: '2000-01-15', clientPublicIp: '103.21.244.88' });
+                expect(goodRes.status).toBe(200);
+                expect(goodRes.body.verified).toBe(true);
+                expect(goodRes.body.redirectUrl).toBe('/goodbye/questions');
 
-            // Refresh /goodbye redirects verified visitor directly to /goodbye/questions
-            const redir = await agent.get('/goodbye').expect(302);
-            expect(redir.headers.location).toBe('/goodbye/questions');
+                const loginVisits = await GoodbyeVisit.find({ loginStatus: 'logged_in' });
+                expect(loginVisits.length).toBe(1);
+                expect(loginVisits[0].username).toBe('DOB Verified');
+                expect(loginVisits[0].pagesVisited).toContain('/goodbye/login-success');
+                expect(loginVisits[0].truncatedIp).toBe('103.21.244.0/24');
+                expect(JSON.stringify(loginVisits[0])).not.toContain('103.21.244.88');
+                expect(loginVisits[0].countryCode).toBe('IN');
 
-            // Question library displays all 100 questions, NO answers, NO comments, NO curiosity ranking labels
-            const lib = await agent.get('/goodbye/questions').expect(200);
-            expect(lib.text).toContain('What did I really like about you?');
-            expect(lib.text).toContain('If you remember only one thing about me, what should it be?');
-            expect(lib.text).not.toContain('Weak Curiosity');
-            expect(lib.text).not.toContain('Growing Curiosity');
-            expect(lib.text).not.toContain('Deeper Curiosity');
-            expect(lib.text).not.toContain('Strong Curiosity');
-            expect(lib.text).not.toContain('Highest Curiosity');
-            expect(lib.text).not.toContain('I had even booked a flight for March 2026');
-            expect(lib.text).not.toContain('Your birthday wishes for me and your songs for me');
-            expect(lib.text).not.toContain('qCommentForm');
-            expect(lib.text).not.toContain('Answers &amp; Comments Live Inside');
+                // Refresh /goodbye redirects verified visitor directly to /goodbye/questions
+                const redir = await agent.get('/goodbye').expect(302);
+                expect(redir.headers.location).toBe('/goodbye/questions');
 
-            // Protected API returns 100 questions with NO answers and NO ranking labels
-            const apiRes = await agent.get('/api/goodbye/questions').expect(200);
-            expect(apiRes.body.questions.length).toBe(100);
-            for (const q of apiRes.body.questions) {
-                expect(q.answer).toBeUndefined();
-                expect(q.tier).toBeUndefined();
+                // Question library displays all questions, NO total count 100, NO per-card Q01 badges, NO answers, NO comments, NO ranking labels
+                const lib = await agent.get('/goodbye/questions').expect(200);
+                expect(lib.text).toContain('What did I really like about you?');
+                expect(lib.text).toContain('If you remember only one thing about me, what should it be?');
+                expect(lib.text).not.toContain('All (100)');
+                expect(lib.text).not.toContain('100 Questions Before I Say Goodbye');
+                expect(lib.text).not.toContain('Q01');
+                expect(lib.text).not.toContain('Question 01');
+                expect(lib.text).not.toContain('Remaining');
+                expect(lib.text).not.toContain('Weak Curiosity');
+                expect(lib.text).not.toContain('Growing Curiosity');
+                expect(lib.text).not.toContain('Deeper Curiosity');
+                expect(lib.text).not.toContain('Strong Curiosity');
+                expect(lib.text).not.toContain('Highest Curiosity');
+                expect(lib.text).not.toContain('I had even booked a flight for March 2026');
+                expect(lib.text).not.toContain('qCommentForm');
+
+                // Protected API returns questions with NO answers and NO ranking labels
+                const apiRes = await agent.get('/api/goodbye/questions').expect(200);
+                expect(apiRes.body.questions.length).toBe(100);
+                for (const q of apiRes.body.questions) {
+                    expect(q.answer).toBeUndefined();
+                    expect(q.tier).toBeUndefined();
+                }
+
+                // Reading Q1 works during 12:30 AM – 9:00 AM window
+                const q1 = await agent.get('/goodbye/question/1').expect(200);
+                expect(q1.text).toContain('Your presence, your conversations');
+                expect(q1.text).toContain('A Personal Request Before You Read');
+                expect(q1.text).toContain('Reflection Notes');
+                expect(q1.text).not.toContain('Weak Curiosity');
+                expect(q1.text).not.toMatch(/\/\s*100\b/);
+                expect(q1.text).not.toContain('Question 01');
+
+                // 7. Skipping straight to Q2 or Q50 is strictly denied (403, ZERO answer text leaked)
+                const q2 = await agent.get('/goodbye/question/2').expect(403);
+                expect(q2.text).toContain('This answer is not yet available');
+                expect(q2.text).not.toContain('make me forget everything happening around me');
+
+                const q50 = await agent.get('/goodbye/question/50').expect(403);
+                expect(q50.text).toContain('This answer is not yet available');
+                expect(q50.text).not.toContain('someone I no longer speak to');
+
+                // Advance clock past 9:00 AM IST -> read Q1 is LOCKED again (403, ZERO answer text leaked)
+                jest.setSystemTime(new Date('2026-12-26T04:00:00.000Z')); // 09:30 AM IST
+                const q1Relocked = await agent.get('/goodbye/question/1').expect(403);
+                expect(q1Relocked.text).toContain('locked again at');
+                expect(q1Relocked.text).not.toContain('Your presence, your conversations');
+
+                // Advance clock to next night 01:00 AM IST -> Q1 stays RE-LOCKED, Q2 UNLOCKS!
+                jest.setSystemTime(new Date('2026-12-26T19:30:00.000Z')); // 2026-12-27 01:00 AM IST
+                await agent.get('/goodbye/question/1').expect(403);
+                const q2Unlocked = await agent.get('/goodbye/question/2').expect(200);
+                expect(q2Unlocked.text).toContain('make me forget everything happening around me');
+
+                // 8. Logout locks question library & API again
+                const csrf = await getCsrf(agent);
+                await agent.post('/api/goodbye/logout').set('CSRF-Token', csrf).expect(200);
+                const afterLogout = await agent.get('/goodbye/questions').expect(302);
+                expect(afterLogout.headers.location).toBe('/goodbye');
+                await agent.get('/api/goodbye/questions').expect(401);
+            } finally {
+                jest.useRealTimers();
             }
-
-            // Reading Q1 works and displays verbatim answer, personal note, timestamp, and Q1 comments
-            const q1 = await agent.get('/goodbye/question/1').expect(200);
-            expect(q1.text).toContain('Your presence, your conversations');
-            expect(q1.text).toContain('A Personal Request Before You Read');
-            expect(q1.text).toContain('Comments for Question 01');
-            expect(q1.text).not.toContain('Weak Curiosity');
-
-            // 7. Skipping straight to Q2 or Q50 is strictly denied (403, ZERO answer text leaked)
-            const q2 = await agent.get('/goodbye/question/2').expect(403);
-            expect(q2.text).toContain('This answer is not yet available');
-            expect(q2.text).not.toContain('make me forget everything happening around me');
-
-            const q50 = await agent.get('/goodbye/question/50').expect(403);
-            expect(q50.text).toContain('This answer is not yet available');
-            expect(q50.text).not.toContain('someone I no longer speak to');
-
-            // 8. Logout locks question library & API again
-            const csrf = await getCsrf(agent);
-            await agent.post('/api/goodbye/logout').set('CSRF-Token', csrf).expect(200);
-            const afterLogout = await agent.get('/goodbye/questions').expect(302);
-            expect(afterLogout.headers.location).toBe('/goodbye');
-            await agent.get('/api/goodbye/questions').expect(401);
         });
 
         it('records Unknown when geolocation is unavailable', async () => {
@@ -428,8 +504,15 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
         });
 
         it('supports admin import/export of Q&As, single-question edit, reset, and before/after login messages', async () => {
-            // Unauthenticated blocked
-            await request(app).get('/api/goodbye/admin/content/export').expect(401);
+            jest.useFakeTimers({
+                doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'hrtime', 'performance']
+            });
+            try {
+                // Inside 12:30 AM – 9:00 AM IST reading window so Q1 can be opened live
+                jest.setSystemTime(new Date('2026-12-25T20:00:00.000Z'));
+
+                // Unauthenticated blocked
+                await request(app).get('/api/goodbye/admin/content/export').expect(401);
 
             const adminAgent = request.agent(app);
             await loginAsAdmin(adminAgent);
@@ -505,6 +588,9 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
             const q1Reset = await visitor.get('/goodbye/question/1').expect(200);
             expect(q1Reset.text).toContain('What did I really like about you?');
             expect(q1Reset.text).toContain('Your presence, your conversations');
+            } finally {
+                jest.useRealTimers();
+            }
         });
     });
 });

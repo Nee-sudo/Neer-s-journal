@@ -174,7 +174,7 @@ function getNextReleaseAt(afterDate = new Date(), timeZone = getReleaseTimezone(
     const localMs = ref.getTime() + offsetMs;
     const localDate = new Date(localMs);
 
-    // Candidate: 00:30:00 local time on the same calendar day
+    // Candidate: 00:30:00 (12:30 AM) local time on the same calendar day
     let candidateLocalMs = Date.UTC(
         localDate.getUTCFullYear(),
         localDate.getUTCMonth(),
@@ -182,7 +182,6 @@ function getNextReleaseAt(afterDate = new Date(), timeZone = getReleaseTimezone(
         0, 30, 0, 0
     );
 
-    // If 12:30 AM today has already passed or equals now, move to 12:30 AM tomorrow
     if (candidateLocalMs <= localMs) {
         candidateLocalMs += 24 * 60 * 60 * 1000;
     }
@@ -191,11 +190,46 @@ function getNextReleaseAt(afterDate = new Date(), timeZone = getReleaseTimezone(
 }
 
 /**
- * Evaluates sequential 12:30 AM release status for all 100 questions based on
- * the visitor's existing reading progress record.
- * - Question 1 is always unlocked.
- * - Question N (N > 1) unlocks only after Question N-1 has been read AND
- *   the next 12:30 AM release window after Question N-1's readAt has arrived.
+ * Computes the next 9:00 AM (09:00) local re-lock timestamp strictly after the given date.
+ */
+function getNextLockAt(afterDate = new Date(), timeZone = getReleaseTimezone()) {
+    const ref = afterDate instanceof Date ? afterDate : new Date(afterDate);
+    const offsetMs = getTimezoneOffsetMs(ref, timeZone);
+    const localMs = ref.getTime() + offsetMs;
+    const localDate = new Date(localMs);
+
+    // Candidate: 09:00:00 (9:00 AM) local time on the same calendar day
+    let candidateLocalMs = Date.UTC(
+        localDate.getUTCFullYear(),
+        localDate.getUTCMonth(),
+        localDate.getUTCDate(),
+        9, 0, 0, 0
+    );
+
+    if (candidateLocalMs <= localMs) {
+        candidateLocalMs += 24 * 60 * 60 * 1000;
+    }
+
+    return new Date(candidateLocalMs - offsetMs);
+}
+
+/**
+ * Returns true strictly during the daily reading window: 12:30 AM (inclusive) to 9:00 AM (exclusive).
+ */
+function isInsideReadingWindow(date = new Date(), timeZone = getReleaseTimezone()) {
+    const ref = date instanceof Date ? date : new Date(date);
+    const offsetMs = getTimezoneOffsetMs(ref, timeZone);
+    const localDate = new Date(ref.getTime() + offsetMs);
+    const mins = localDate.getUTCHours() * 60 + localDate.getUTCMinutes();
+    return mins >= 30 && mins < 9 * 60;
+}
+
+/**
+ * Evaluates sequential daily window release & 9:00 AM re-lock state:
+ * - Questions are unblocked strictly between 12:30 AM and 9:00 AM (in configured timezone).
+ * - A question that has been READ is automatically locked again at the next 9:00 AM after it was read
+ *   (stays readable for the remainder of that same 12:30 AM – 9:00 AM window, then locks permanently).
+ * - The next unread sequential question unlocks at the next 12:30 AM after the previous question was read.
  */
 function evaluateReleaseState(progressRecord, now = new Date(), customTimezone = null, customQuestions = null) {
     const timeZone = customTimezone || getReleaseTimezone();
@@ -209,8 +243,13 @@ function evaluateReleaseState(progressRecord, now = new Date(), customTimezone =
         }
     }
 
+    const windowOpen = isInsideReadingWindow(now, timeZone);
+    const nextWindowOpenAt = windowOpen ? null : getNextReleaseAt(now, timeZone);
+    const currentWindowCloseAt = windowOpen ? getNextLockAt(now, timeZone) : null;
+
     const allQuestions = getAllQuestionsFlat(customQuestions);
-    let highestUnlocked = 1;
+    let highestUnlocked = null;
+    let firstEligibleUnread = null;
     let nextUnlockAt = null;
     const statuses = [];
 
@@ -220,26 +259,65 @@ function evaluateReleaseState(progressRecord, now = new Date(), customTimezone =
         const isRead = readMap.has(q.num);
 
         let unlocked = false;
+        let relocked = false;
         let unlocksAt = null;
+        let locksAt = null;
 
-        if (q.num === 1) {
-            unlocked = true;
+        if (isRead && readAt) {
+            // Read questions re-lock permanently at the 9:00 AM following their readAt
+            const relockTime = getNextLockAt(readAt, timeZone);
+            if (now.getTime() >= relockTime.getTime()) {
+                unlocked = false;
+                relocked = true;
+            } else if (windowOpen) {
+                unlocked = true;
+                locksAt = relockTime;
+            } else {
+                // Read outside window (rare edge case) -> locked once 9:00 AM arrives or immediately outside window
+                unlocked = false;
+                relocked = true;
+            }
+        } else if (q.num === 1) {
+            if (windowOpen) {
+                unlocked = true;
+                locksAt = currentWindowCloseAt;
+            } else {
+                unlocked = false;
+                unlocksAt = nextWindowOpenAt;
+                if (!nextUnlockAt) nextUnlockAt = unlocksAt;
+            }
+            if (firstEligibleUnread === null) firstEligibleUnread = q.num;
         } else {
             const prevReadAt = readMap.get(q.num - 1) || null;
             if (prevReadAt) {
                 const candidateUnlock = getNextReleaseAt(prevReadAt, timeZone);
                 if (now.getTime() >= candidateUnlock.getTime()) {
-                    unlocked = true;
+                    if (windowOpen) {
+                        unlocked = true;
+                        locksAt = currentWindowCloseAt;
+                    } else {
+                        unlocked = false;
+                        unlocksAt = nextWindowOpenAt;
+                        if (!nextUnlockAt) nextUnlockAt = unlocksAt;
+                    }
                 } else {
+                    unlocked = false;
                     unlocksAt = candidateUnlock;
-                    if (!nextUnlockAt) nextUnlockAt = candidateUnlock;
+                    if (!nextUnlockAt) nextUnlockAt = unlocksAt;
                 }
+                if (firstEligibleUnread === null) firstEligibleUnread = q.num;
+            } else {
+                unlocked = false;
             }
         }
 
-        if (unlocked && q.num > highestUnlocked) {
+        if (unlocked) {
             highestUnlocked = q.num;
         }
+
+        const status = relocked
+            ? 'relocked'
+            : (isRead ? (unlocked ? 'read' : 'locked') : (unlocked ? 'unlocked' : 'locked'));
 
         statuses.push({
             num: q.num,
@@ -249,18 +327,19 @@ function evaluateReleaseState(progressRecord, now = new Date(), customTimezone =
             chapterTitle: q.chapterTitle,
             isFinal: q.isFinal,
             tier: q.tier,
-            status: isRead ? 'read' : (unlocked ? 'unlocked' : 'locked'),
+            status,
             unlocked,
             isRead,
+            relocked,
             readAt,
-            unlocksAt
+            unlocksAt,
+            locksAt
         });
     }
 
-    // Build neutral visitor groups (01–20, 21–40, etc.) WITHOUT exposing curiosity ranking labels
+    // Build neutral visitor groups WITHOUT exposing curiosity ranking labels or question counts/ranges
     const neutralSections = CURIOSITY_TIERS.map((tier, idx) => ({
         id: `part-${idx + 1}`,
-        rangeLabel: tier.rangeLabel,
         partNumber: idx + 1,
         accent: tier.accent,
         accentSoft: tier.accentSoft,
@@ -270,32 +349,34 @@ function evaluateReleaseState(progressRecord, now = new Date(), customTimezone =
             .map(s => ({
                 num: s.num,
                 question: s.question,
-                chapterNumber: s.chapterNumber,
                 status: s.status,
                 unlocked: s.unlocked,
                 isRead: s.isRead,
+                relocked: s.relocked,
                 readAt: s.readAt,
-                unlocksAt: s.unlocksAt
+                unlocksAt: s.unlocksAt,
+                locksAt: s.locksAt
             }))
     }));
 
     const readCount = readMap.size;
     const remainingCount = Math.max(0, 100 - readCount);
     const percentComplete = Math.min(100, Math.round((readCount / 100) * 100));
-    const currentQuestionNum = Math.min(100, highestUnlocked);
-
-    // Display timestamp for "Next answer available at 12:30 AM"
+    const currentQuestionNum = highestUnlocked || firstEligibleUnread || 1;
     const upcomingReleaseAt = nextUnlockAt || getNextReleaseAt(now, timeZone);
 
     return {
         timeZone,
+        windowOpen,
         releaseLabel: '12:30 AM',
+        lockLabel: '9:00 AM',
         readCount,
         remainingCount,
         percentComplete,
-        highestUnlocked,
+        highestUnlocked: highestUnlocked || 0,
         currentQuestionNum,
         nextUnlockAt: nextUnlockAt ? nextUnlockAt.toISOString() : null,
+        windowCloseAt: currentWindowCloseAt ? currentWindowCloseAt.toISOString() : null,
         upcomingReleaseAt: upcomingReleaseAt.toISOString(),
         statuses,
         neutralSections
@@ -331,6 +412,8 @@ module.exports = {
     getAllQuestionsFlat,
     getQuestionByNum,
     getNextReleaseAt,
+    getNextLockAt,
+    isInsideReadingWindow,
     evaluateReleaseState,
     formatDisplayDateTime
 };

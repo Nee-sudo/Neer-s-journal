@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
-    <title>Question <%= String(questionMeta.num).padStart(2, '0') %> — Goodbye.</title>
+    <title>Answer — Goodbye.</title>
     <link rel="icon" type="image/x-icon" href="/img/icon.jpg">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
     <link rel="stylesheet" href="/css/goodbye-cinema.css?v=3">
@@ -25,7 +25,7 @@
                     <nav aria-label="Primary Navigation">
                         <ul class="gb-nav-links">
                             <li><a href="/goodbye/questions" class="gb-nav-link">All Questions</a></li>
-                            <li><a href="/goodbye/questions#progress" class="gb-nav-link">My Progress</a></li>
+                            <li><a href="/goodbye/questions#schedule" class="gb-nav-link">Schedule</a></li>
                             <li><a href="#comments" class="gb-nav-link active">Comments</a></li>
                             <li><a href="/goodbye/logout" class="gb-nav-link"><i class="fas fa-sign-out-alt"></i> Lock</a></li>
                             <% if (typeof isAdminNav !== 'undefined' && isAdminNav) { %>
@@ -50,10 +50,8 @@
                 <a href="/goodbye/questions" style="color:var(--gb-muted); text-decoration:none; font-size:0.84rem; display:inline-flex; align-items:center; gap:0.45rem;">
                     <i class="fas fa-arrow-left"></i> Back to Question Library
                 </a>
-                <div style="font-family:var(--gb-font-mono); font-size:0.76rem; color:var(--gb-muted);">
-                    Question <strong style="color:var(--gb-gold);"><%= String(questionMeta.num).padStart(2, '0') %></strong> / 100
-                    &nbsp;&middot;&nbsp;
-                    <%= progressSummary.readCount %> Read &nbsp;|&nbsp; <%= progressSummary.remainingCount %> Remaining
+                <div style="font-family:var(--gb-font-mono); font-size:0.74rem; color:var(--gb-muted);">
+                    Daily window: <strong style="color:var(--gb-gold);"><%= progressSummary.releaseLabel %> &ndash; <%= progressSummary.lockLabel %></strong>
                 </div>
             </div>
 
@@ -65,26 +63,29 @@
                             <i class="fas fa-lock"></i>
                         </div>
                         <div style="font-family:var(--gb-font-mono); font-size:0.72rem; text-transform:uppercase; letter-spacing:0.12em; color:var(--gb-purple); margin-bottom:0.5rem;">
-                            Question <%= String(questionMeta.num).padStart(2, '0') %> / 100
+                            <%= relocked ? 'Locked After Reading' : 'Not Yet Available' %>
                         </div>
                         <h1 style="font-family:var(--gb-font-serif); font-size:clamp(1.65rem, 3vw, 2.3rem); margin:0 0 1rem; color:var(--gb-text); line-height:1.25;">
                             <%= questionMeta.question %>
                         </h1>
-                        <p style="font-size:0.95rem; color:var(--gb-muted); max-width:520px; margin:0 auto 1.5rem; line-height:1.7;">
-                            This answer is not yet available. Answers unlock sequentially — read Question <strong style="color:var(--gb-text);"><%= String(Math.max(1, questionMeta.num - 1)).padStart(2, '0') %></strong> first, and the next answer unlocks at <strong style="color:var(--gb-gold);"><%= progressSummary.releaseLabel %></strong> daily.
-                        </p>
-                        <% if (unlocksAtIso) { %>
-                            <div style="display:inline-flex; flex-direction:column; gap:0.2rem; padding:0.9rem 1.4rem; border-radius:14px; background:rgba(255,255,255,0.035); border:1px solid var(--gb-border); margin-bottom:1.75rem;">
-                                <span style="font-family:var(--gb-font-mono); font-size:0.68rem; text-transform:uppercase; letter-spacing:0.1em; color:var(--gb-purple);">Scheduled Release</span>
-                                <strong style="color:var(--gb-gold); font-size:0.95rem;"><%= unlockTimeLabel %></strong>
-                                <span id="gbLockCountdown" data-target-iso="<%= unlocksAtIso %>" style="font-family:var(--gb-font-mono); font-size:0.78rem; color:var(--gb-muted);"></span>
-                            </div>
+                        <% if (relocked) { %>
+                            <p style="font-size:0.95rem; color:var(--gb-muted); max-width:520px; margin:0 auto 1.75rem; line-height:1.7;">
+                                This answer has already been read and was locked again at <strong style="color:var(--gb-gold);"><%= progressSummary.lockLabel %></strong>.
+                            </p>
+                        <% } else { %>
+                            <p style="font-size:0.95rem; color:var(--gb-muted); max-width:520px; margin:0 auto 1.5rem; line-height:1.7;">
+                                This answer is not yet available. Questions unlock sequentially at <strong style="color:var(--gb-gold);"><%= progressSummary.releaseLabel %></strong> and read answers lock again at <strong style="color:var(--gb-gold);"><%= progressSummary.lockLabel %></strong>.
+                            </p>
+                            <% if (unlocksAtIso) { %>
+                                <div style="display:inline-flex; flex-direction:column; gap:0.2rem; padding:0.9rem 1.4rem; border-radius:14px; background:rgba(255,255,255,0.035); border:1px solid var(--gb-border); margin-bottom:1.75rem;">
+                                    <span style="font-family:var(--gb-font-mono); font-size:0.68rem; text-transform:uppercase; letter-spacing:0.1em; color:var(--gb-purple);">Scheduled Opening</span>
+                                    <strong style="color:var(--gb-gold); font-size:0.95rem;"><%= unlockTimeLabel %></strong>
+                                    <span id="gbLockCountdown" data-target-iso="<%= unlocksAtIso %>" style="font-family:var(--gb-font-mono); font-size:0.78rem; color:var(--gb-muted);"></span>
+                                </div>
+                            <% } %>
                         <% } %>
                         <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:0.85rem;">
-                            <a href="/goodbye/question/<%= progressSummary.currentQuestionNum %>" class="gb-btn-gold">
-                                Open Question <%= String(progressSummary.currentQuestionNum).padStart(2, '0') %> <i class="fas fa-arrow-right"></i>
-                            </a>
-                            <a href="/goodbye/questions" class="gb-btn-ghost">Back to All Questions</a>
+                            <a href="/goodbye/questions" class="gb-btn-gold">Back to All Questions</a>
                         </div>
                     </div>
                 </div>
@@ -94,14 +95,9 @@
                     <div style="display:flex; flex-direction:column; gap:2rem; min-width:0;">
                         <article class="gb-glass gb-answer-card">
                             <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.75rem; margin-bottom:1.25rem;">
-                                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.6rem;">
-                                    <span class="gb-q-num" style="background:var(--gb-gold-soft); color:var(--gb-gold); border:1px solid var(--gb-gold-border);">
-                                        Question <%= String(questionMeta.num).padStart(2, '0') %> / 100
-                                    </span>
-                                    <span style="font-family:var(--gb-font-mono); font-size:0.7rem; letter-spacing:0.06em; text-transform:uppercase; color:var(--gb-muted);">
-                                        Chapter <%= questionMeta.chapterNumber %>
-                                    </span>
-                                </div>
+                                <span class="gb-q-num" style="background:var(--gb-gold-soft); color:var(--gb-gold); border:1px solid var(--gb-gold-border);">
+                                    <%= questionMeta.chapterTitle %>
+                                </span>
                                 <% if (readAtLabel) { %>
                                     <span style="font-family:var(--gb-font-mono); font-size:0.7rem; color:var(--gb-success);">
                                         <i class="fas fa-check-circle"></i> Read on <%= readAtLabel %>
@@ -112,10 +108,6 @@
                             <h1 style="font-family:var(--gb-font-serif); font-size:clamp(1.75rem, 3.5vw, 2.75rem); font-weight:700; line-height:1.2; margin:0; color:var(--gb-text);">
                                 <%= questionMeta.question %>
                             </h1>
-
-                            <div style="margin-top:0.6rem; font-size:0.86rem; color:var(--gb-muted); font-style:italic;">
-                                Chapter <%= questionMeta.chapterNumber %> &mdash; <%= questionMeta.chapterTitle %>
-                            </div>
 
                             <!-- Personal Request Message -->
                             <div class="gb-warning-note">
@@ -142,20 +134,16 @@
                                 <% }); %>
                             </div>
 
-                            <!-- Previous / Next Navigation -->
+                            <!-- Navigation inside Reader -->
                             <div style="margin-top:2.5rem; padding-top:1.5rem; border-top:1px solid var(--gb-border); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem;">
                                 <% if (prevNum) { %>
-                                    <a href="/goodbye/question/<%= prevNum %>" class="gb-btn-ghost">
-                                        &larr; Previous (Q<%= String(prevNum).padStart(2, '0') %>)
-                                    </a>
+                                    <a href="/goodbye/question/<%= prevNum %>" class="gb-btn-ghost">&larr; Previous</a>
                                 <% } else { %>
                                     <a href="/goodbye/questions" class="gb-btn-ghost">&larr; All Questions</a>
                                 <% } %>
 
                                 <% if (nextQuestionStatus && nextQuestionStatus.unlocked) { %>
-                                    <a href="/goodbye/question/<%= nextQuestionStatus.num %>" class="gb-btn-gold">
-                                        Next (Q<%= String(nextQuestionStatus.num).padStart(2, '0') %>) &rarr;
-                                    </a>
+                                    <a href="/goodbye/question/<%= nextQuestionStatus.num %>" class="gb-btn-gold">Next &rarr;</a>
                                 <% } else if (nextQuestionStatus) { %>
                                     <span style="font-family:var(--gb-font-mono); font-size:0.75rem; color:var(--gb-gold); padding:0.6rem 1rem; border-radius:10px; background:var(--gb-gold-soft); border:1px solid var(--gb-gold-border);">
                                         <i class="far fa-clock"></i> Next answer available at <%= progressSummary.releaseLabel %>
@@ -170,7 +158,7 @@
                         <section id="comments" class="gb-glass" style="padding:clamp(1.4rem, 3vw, 2.25rem); scroll-margin-top:90px;">
                             <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.75rem; margin-bottom:1.25rem;">
                                 <div>
-                                    <h2 style="font-family:var(--gb-font-serif); font-size:1.5rem; margin:0; color:var(--gb-text);">Comments for Question <%= String(questionMeta.num).padStart(2, '0') %></h2>
+                                    <h2 style="font-family:var(--gb-font-serif); font-size:1.5rem; margin:0; color:var(--gb-text);">Reflection Notes</h2>
                                     <p style="font-size:0.82rem; color:var(--gb-muted); margin:0.2rem 0 0;">Stored separately from geographic visit analytics.</p>
                                 </div>
                                 <span style="font-family:var(--gb-font-mono); font-size:0.72rem; color:var(--gb-muted); padding:0.3rem 0.75rem; border-radius:9999px; border:1px solid var(--gb-border);">
@@ -185,7 +173,7 @@
                                 </div>
                                 <div>
                                     <label for="qCommentMessage" style="display:block; font-family:var(--gb-font-mono); font-size:0.68rem; text-transform:uppercase; letter-spacing:0.08em; color:var(--gb-muted); margin-bottom:0.4rem;">Message</label>
-                                    <textarea id="qCommentMessage" rows="3" maxlength="2000" required placeholder="Leave a thought or reply for this question..." class="gb-textarea"></textarea>
+                                    <textarea id="qCommentMessage" rows="3" maxlength="2000" required placeholder="Leave a thought or reply..." class="gb-textarea"></textarea>
                                 </div>
                                 <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.75rem;">
                                     <span id="qCommentFeedback" style="font-size:0.8rem; color:var(--gb-muted);"></span>
@@ -197,7 +185,7 @@
 
                             <div id="qCommentsList" style="display:flex; flex-direction:column; gap:0.85rem; padding-top:1rem; border-top:1px solid var(--gb-border);">
                                 <% if (!comments || comments.length === 0) { %>
-                                    <p id="qNoComments" style="font-size:0.84rem; color:var(--gb-muted); font-style:italic; text-align:center; padding:1rem 0; margin:0;">No comments on this question yet.</p>
+                                    <p id="qNoComments" style="font-size:0.84rem; color:var(--gb-muted); font-style:italic; text-align:center; padding:1rem 0; margin:0;">No notes yet.</p>
                                 <% } else { %>
                                     <% comments.forEach(function(c) { %>
                                         <div style="padding:1rem 1.15rem; border-radius:14px; background:rgba(255,255,255,0.03); border:1px solid var(--gb-border);">
@@ -217,33 +205,31 @@
                     <aside style="display:flex; flex-direction:column; gap:1.25rem; position:sticky; top:92px;">
                         <div class="gb-glass" style="padding:1.5rem;">
                             <div style="font-family:var(--gb-font-mono); font-size:0.68rem; text-transform:uppercase; letter-spacing:0.12em; color:var(--gb-gold); margin-bottom:0.35rem;">
-                                Your Progress
+                                Reading Window
                             </div>
-                            <div style="font-family:var(--gb-font-serif); font-size:1.85rem; font-weight:700; color:var(--gb-text); margin-bottom:0.75rem;">
-                                <%= String(progressSummary.currentQuestionNum).padStart(2, '0') %> <span style="font-size:1.1rem; color:var(--gb-muted);">/ 100</span>
-                            </div>
-                            <div class="gb-progress-track" style="margin-bottom:0.6rem;">
-                                <div class="gb-progress-fill" style="width:<%= progressSummary.percentComplete %>%"></div>
-                            </div>
-                            <div style="font-family:var(--gb-font-mono); font-size:0.74rem; color:var(--gb-muted);">
-                                <%= progressSummary.readCount %> Read &nbsp;|&nbsp; <%= progressSummary.remainingCount %> Remaining
-                            </div>
+                            <p style="font-size:0.86rem; color:var(--gb-muted); margin:0 0 0.65rem; line-height:1.6;">
+                                This answer remains open until <strong style="color:var(--gb-gold);"><%= progressSummary.lockLabel %></strong> (<%= progressSummary.timeZone %>), after which it will lock again.
+                            </p>
+                            <% if (locksAtIso) { %>
+                                <div style="font-size:0.8rem; color:var(--gb-gold); font-weight:600;"><%= locksAtLabel %></div>
+                                <div id="gbRelockCountdown" data-target-iso="<%= locksAtIso %>" style="font-family:var(--gb-font-mono); font-size:0.78rem; color:var(--gb-muted); margin-top:0.3rem;"></div>
+                            <% } %>
                         </div>
 
                         <div class="gb-glass" style="padding:1.5rem;">
                             <div style="font-family:var(--gb-font-mono); font-size:0.68rem; text-transform:uppercase; letter-spacing:0.12em; color:var(--gb-purple); margin-bottom:0.4rem;">
-                                Next Release Countdown
+                                Next Release
                             </div>
                             <% if (nextQuestionStatus && nextQuestionStatus.unlocked) { %>
                                 <p style="font-size:0.86rem; color:var(--gb-muted); margin:0 0 1rem; line-height:1.6;">
-                                    Question <strong style="color:var(--gb-text);"><%= String(nextQuestionStatus.num).padStart(2, '0') %></strong> is unlocked and ready.
+                                    The next answer is unlocked during this reading window.
                                 </p>
                                 <a href="/goodbye/question/<%= nextQuestionStatus.num %>" class="gb-btn-gold" style="width:100%;">
-                                    Read Question <%= String(nextQuestionStatus.num).padStart(2, '0') %> &rarr;
+                                    Continue &rarr;
                                 </a>
                             <% } else if (nextQuestionStatus) { %>
                                 <p style="font-size:0.86rem; color:var(--gb-muted); margin:0 0 0.75rem; line-height:1.6;">
-                                    Question <strong style="color:var(--gb-text);"><%= String(nextQuestionStatus.num).padStart(2, '0') %></strong> unlocks at <strong style="color:var(--gb-gold);"><%= progressSummary.releaseLabel %></strong> (<%= progressSummary.timeZone %>).
+                                    Unlocks at <strong style="color:var(--gb-gold);"><%= progressSummary.releaseLabel %></strong> (<%= progressSummary.timeZone %>).
                                 </p>
                                 <% if (nextQuestionStatus.unlockTimeLabel) { %>
                                     <div style="font-size:0.82rem; color:var(--gb-gold); font-weight:600;"><%= nextQuestionStatus.unlockTimeLabel %></div>
@@ -253,7 +239,7 @@
                                 <% } %>
                             <% } else { %>
                                 <p style="font-size:0.86rem; color:var(--gb-muted); margin:0; line-height:1.6;">
-                                    You have reached the final question of the letter.
+                                    You have reached the final note of the letter.
                                 </p>
                             <% } %>
                         </div>
@@ -278,26 +264,27 @@
         const csrfToken = '<%= csrfToken %>';
         const questionNum = <%= Number(questionMeta.num) %>;
 
-        function bindCountdown(id) {
+        function bindCountdown(id, prefix, doneText) {
             const el = document.getElementById(id);
             if (!el) return;
             const targetMs = new Date(el.getAttribute('data-target-iso')).getTime();
             const tick = () => {
                 const diff = targetMs - Date.now();
                 if (diff <= 0) {
-                    el.textContent = 'Available now — refresh to open.';
+                    el.textContent = doneText;
                     return;
                 }
                 const hrs = Math.floor(diff / 3600000);
                 const mins = Math.floor((diff % 3600000) / 60000);
                 const secs = Math.floor((diff % 60000) / 1000);
-                el.textContent = `Unlocks in ${String(hrs).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+                el.textContent = `${prefix} ${String(hrs).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
             };
             tick();
             setInterval(tick, 1000);
         }
-        bindCountdown('gbLockCountdown');
-        bindCountdown('gbNextCountdown');
+        bindCountdown('gbLockCountdown', 'Opens in', 'Available now — refresh to open.');
+        bindCountdown('gbNextCountdown', 'Unlocks in', 'Available now — refresh to open.');
+        bindCountdown('gbRelockCountdown', 'Locks in', 'Window closed — this answer is now locked.');
 
         function esc(str) {
             const d = document.createElement('div');
