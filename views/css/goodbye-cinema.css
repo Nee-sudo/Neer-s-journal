@@ -127,16 +127,27 @@ body.gb-body {
 }
 
 .gb-brand-mark {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   background: linear-gradient(135deg, rgba(167, 139, 250, 0.28), rgba(230, 192, 123, 0.24));
-  border: 1px solid var(--gb-gold-border);
+  border: 1.5px solid var(--gb-gold-border);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--gb-gold);
   font-size: 0.85rem;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: 0 0 12px rgba(230, 192, 123, 0.16);
+}
+
+.gb-brand-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
 }
 
 .gb-nav-links {
