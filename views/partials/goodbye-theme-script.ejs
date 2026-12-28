@@ -40,5 +40,35 @@
         applyTheme(now === 'light' ? 'dark' : 'light');
       });
     });
+
+    // Lightweight active-DP sync: checks only the opaque version tag (never fetches bulk photos).
+    var dpImgs = document.querySelectorAll('img[data-gb-dp]');
+    if (dpImgs.length > 0 && typeof fetch === 'function') {
+      var lastDpTag = null;
+      var dpTimer = null;
+      var checkActiveDp = function() {
+        fetch('/api/goodbye/dp/status', { credentials: 'same-origin', cache: 'no-store' })
+          .then(function(r) { return r.ok ? r.json() : null; })
+          .then(function(d) {
+            if (!d || !d.versionTag) return;
+            if (lastDpTag !== null && d.versionTag !== lastDpTag) {
+              var nextSrc = '/goodbye/dp?v=' + encodeURIComponent(d.versionTag);
+              dpImgs.forEach(function(img) { img.setAttribute('src', nextSrc); });
+            }
+            lastDpTag = d.versionTag;
+            var delay = 60000;
+            if (d.nextChangeInMs && Number(d.nextChangeInMs) > 0) {
+              delay = Math.min(60000, Math.max(2000, Number(d.nextChangeInMs) + 250));
+            }
+            clearTimeout(dpTimer);
+            dpTimer = setTimeout(checkActiveDp, delay);
+          })
+          .catch(function() {
+            clearTimeout(dpTimer);
+            dpTimer = setTimeout(checkActiveDp, 60000);
+          });
+      };
+      checkActiveDp();
+    }
   })();
 </script>

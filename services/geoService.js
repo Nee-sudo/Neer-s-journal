@@ -13,6 +13,8 @@ const UNKNOWN_GEO = Object.freeze({
     region: null,
     city: null,
     timezone: null,
+    ispOrg: null,
+    asn: null,
     geoSource: 'unavailable'
 });
 
@@ -97,27 +99,36 @@ function normalizeIp(rawIp) {
 }
 
 /**
- * Extracts client IP safely using standard headers/Express req.ip.
+ * Extracts client IP safely using Vercel's trusted ingress configuration and
+ * Express's `trust proxy` resolution (`req.ip`).
+ * Never blindly trusts arbitrary visitor-provided IP headers.
  * Never attempts to bypass VPNs, proxies, or privacy networks.
  */
 function extractClientIp(req) {
     if (!req) return '';
     const headers = req.headers || {};
-    const forwarded = headers['x-forwarded-for'];
-    if (typeof forwarded === 'string' && forwarded.trim()) {
-        const firstHop = normalizeIp(forwarded.split(',')[0]);
-        if (firstHop) return firstHop;
+
+    // On Vercel, trust Vercel's platform-set edge ingress header first
+    if (process.env.VERCEL) {
+        const vercelIp = headers['x-vercel-forwarded-for'];
+        if (typeof vercelIp === 'string' && vercelIp.trim()) {
+            const firstHop = normalizeIp(vercelIp.split(',')[0]);
+            if (firstHop) return firstHop;
+        }
+        const realIp = normalizeIp(headers['x-real-ip']);
+        if (realIp) return realIp;
     }
-    const candidates = [
-        headers['cf-connecting-ip'],
-        headers['x-real-ip'],
-        req.ip,
-        req.socket && req.socket.remoteAddress
-    ];
-    for (const c of candidates) {
-        const normalized = normalizeIp(c);
-        if (normalized) return normalized;
+
+    // Rely on Express's trusted proxy resolution (app.set('trust proxy', 1))
+    if (req.ip) {
+        const resolved = normalizeIp(req.ip);
+        if (resolved) return resolved;
     }
+
+    // Fallback to raw socket peer address when Express req.ip is absent
+    const sockIp = normalizeIp(req.socket && req.socket.remoteAddress);
+    if (sockIp) return sockIp;
+
     return '';
 }
 
@@ -223,6 +234,65 @@ function computeVisitorKey(req) {
     }
     const { truncatedIp } = truncateIp(extractClientIp(req));
     return `ak_${hmacShort(`anon:${truncatedIp}`, 24)}`;
+}
+
+/**
+ * Computes a pseudonymous server-side browser session reference (HMAC of session ID).
+ * Never exposes or stores raw Express session IDs or cookies.
+ * Returns null if no legitimate website session exists on the request.
+ */
+function computeSessionRef(req) {
+    const sid = (req && (req.sessionID || (req.session && req.session.id))) || '';
+    if (!sid) return null;
+    return `sr_${hmacShort(`session-ref:${sid}`, 20)}`;
+}
+
+/**
+ * Normalizes any stored browserType string into the standard dashboard categories:
+ * Chrome, Safari, Firefox, Edge, Other, Unknown.
+ */
+function normalizeBrowserCategory(browserType) {
+    const raw = String(browserType || '').trim();
+    if (!raw || /^unknown$/i.test(raw)) return 'Unknown';
+    if (/^chrome$/i.test(raw)) return 'Chrome';
+    if (/^safari$/i.test(raw)) return 'Safari';
+    if (/^firefox$/i.test(raw)) return 'Firefox';
+    if (/^edge$/i.test(raw)) return 'Edge';
+    return 'Other';
+}
+
+/**
+ * Protects CSV exports against spreadsheet formula injection (CWE-1236).
+ */
+function escapeCsvCell(value) {
+    const str = value === null || value === undefined ? '' : String(value);
+    const needsPrefix = /^[=+\-@\t\r]/.test(str);
+    const safe = needsPrefix ? `'${str}` : str;
+    return `"${safe.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Parses provider `org` string (e.g., "AS12345 Example ISP LLC") into verified ASN and ISP org.
+ */
+function parseAsnAndOrg(orgValue, explicitAsn = null) {
+    let asn = null;
+    let ispOrg = null;
+    if (explicitAsn && /^AS\d+$/i.test(String(explicitAsn).trim())) {
+        asn = String(explicitAsn).trim().toUpperCase();
+    }
+    if (orgValue && typeof orgValue === 'string') {
+        const trimmed = orgValue.trim();
+        const m = trimmed.match(/^(AS\d+)\s+(.+)$/i);
+        if (m) {
+            if (!asn) asn = m[1].toUpperCase();
+            ispOrg = m[2].trim().slice(0, 120) || null;
+        } else if (/^AS\d+$/i.test(trimmed)) {
+            if (!asn) asn = trimmed.toUpperCase();
+        } else if (trimmed) {
+            ispOrg = trimmed.slice(0, 120);
+        }
+    }
+    return { asn, ispOrg };
 }
 
 /**
@@ -412,12 +482,15 @@ async function lookupWithIpinfo(ip, fetchImpl, token) {
     if (!data || data.bogon) return null;
     const countryCode = normalizeCountryCode(data.country);
     if (!countryCode) return null;
+    const { asn, ispOrg } = parseAsnAndOrg(data.org, null);
     return {
         country: getCountryName(countryCode),
         countryCode,
         region: data.region ? String(data.region).slice(0, 100) : null,
         city: data.city ? String(data.city).slice(0, 100) : null,
         timezone: data.timezone ? String(data.timezone).slice(0, 100) : null,
+        ispOrg,
+        asn,
         geoSource: 'ipinfo'
     };
 }
@@ -430,12 +503,15 @@ async function lookupWithIpapi(ip, fetchImpl) {
     if (!data || data.error) return null;
     const countryCode = normalizeCountryCode(data.country_code || data.country);
     if (!countryCode) return null;
+    const { asn, ispOrg } = parseAsnAndOrg(data.org, data.asn);
     return {
         country: getCountryName(countryCode, data.country_name),
         countryCode,
         region: data.region ? String(data.region).slice(0, 100) : null,
         city: data.city ? String(data.city).slice(0, 100) : null,
         timezone: data.timezone ? String(data.timezone).slice(0, 100) : null,
+        ispOrg,
+        asn,
         geoSource: 'ipapi'
     };
 }
@@ -519,6 +595,10 @@ module.exports = {
     truncateIp,
     computeVisitorHash,
     computeVisitorKey,
+    computeSessionRef,
+    normalizeBrowserCategory,
+    escapeCsvCell,
+    parseAsnAndOrg,
     parseDeviceAndBrowser,
     normalizeCountryCode,
     getCountryName,

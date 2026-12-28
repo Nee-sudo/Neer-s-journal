@@ -20,7 +20,7 @@
             <div class="gb-container">
                 <div class="gb-nav-inner">
                     <a href="/goodbye" class="gb-brand">
-                        <span class="gb-brand-mark"><img src="/img/goodbye-eye.jpg" alt="Goodbye eye emblem"></span>
+                        <span class="gb-brand-mark"><img src="/goodbye/dp" alt="Goodbye emblem" data-gb-dp></span>
                         <span>Goodbye<span class="gb-brand-dot">.</span></span>
                     </a>
                     <div style="display:flex; align-items:center; gap:0.6rem;">
@@ -148,32 +148,11 @@
             fb.textContent = 'Verifying...';
             fb.style.color = 'var(--gb-muted)';
 
-            async function getClientPublicIp() {
-                // Same public IP discovery pattern as Throw_text (api.ipify.org), with short timeout
-                // and graceful fallback. The ipinfo.io lookup runs strictly server-side using the .env token.
-                const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-                const timer = controller ? setTimeout(() => controller.abort(), 2000) : null;
-                try {
-                    const r = await fetch('https://api.ipify.org?format=json', {
-                        method: 'GET',
-                        signal: controller ? controller.signal : undefined
-                    });
-                    if (!r.ok) return null;
-                    const j = await r.json();
-                    return (j && typeof j.ip === 'string') ? j.ip.trim() : null;
-                } catch (_) {
-                    return null;
-                } finally {
-                    if (timer) clearTimeout(timer);
-                }
-            }
-
             try {
-                const clientPublicIp = await getClientPublicIp();
                 const res = await fetch('/api/goodbye/verify', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'CSRF-Token': csrfToken },
-                    body: JSON.stringify({ dob, clientPublicIp })
+                    body: JSON.stringify({ dob })
                 });
                 const data = await res.json();
                 if (!res.ok) {

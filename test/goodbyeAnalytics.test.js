@@ -8,7 +8,13 @@ const GoodbyeVisit = require('../models/goodbyeVisit');
 const GoodbyeComment = require('../models/goodbyeComment');
 const GoodbyeReadingProgress = require('../models/goodbyeReadingProgress');
 const GoodbyeAnalyticsConfig = require('../models/goodbyeAnalyticsConfig');
+const GoodbyeEvidence = require('../models/goodbyeEvidence');
+const GoodbyeDpPhoto = require('../models/goodbyeDpPhoto');
+const { isMinutesInWindow, resolveActiveDp } = require('../services/goodbyeDpService');
 const {
+    escapeCsvCell,
+    parseAsnAndOrg,
+    normalizeBrowserCategory,
     truncateIp,
     isPrivateOrLocalIp,
     parseDeviceAndBrowser,
@@ -58,6 +64,8 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
         await GoodbyeComment.deleteMany({});
         await GoodbyeReadingProgress.deleteMany({});
         await GoodbyeAnalyticsConfig.deleteMany({});
+        await GoodbyeEvidence.deleteMany({});
+        await GoodbyeDpPhoto.deleteMany({});
     });
 
     afterAll(async () => {
@@ -302,13 +310,14 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
                 expect(stillBlocked.headers.location).toBe('/goodbye');
                 await agent.get('/api/goodbye/questions').expect(401);
 
-                // 6. Correct DOB verifies session, tracks successful DOB login, and redirects to /goodbye/questions
+                // 6. Correct DOB verifies session, tracks successful DOB login using trusted ingress (ignores spoofed body clientPublicIp)
                 const goodCsrf = await getCsrf(agent);
                 const goodRes = await agent.post('/api/goodbye/verify')
                     .set('CSRF-Token', goodCsrf)
+                    .set('X-Forwarded-For', '103.21.244.88')
                     .set('x-vercel-ip-country', 'IN')
                     .set('x-vercel-ip-city', 'Bengaluru')
-                    .send({ dob: '2000-01-15', clientPublicIp: '103.21.244.88' });
+                    .send({ dob: '2000-01-15', clientPublicIp: '198.51.100.250' });
                 expect(goodRes.status).toBe(200);
                 expect(goodRes.body.verified).toBe(true);
                 expect(goodRes.body.redirectUrl).toBe('/goodbye/questions');
@@ -319,6 +328,7 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
                 expect(loginVisits[0].pagesVisited).toContain('/goodbye/login-success');
                 expect(loginVisits[0].truncatedIp).toBe('103.21.244.0/24');
                 expect(JSON.stringify(loginVisits[0])).not.toContain('103.21.244.88');
+                expect(JSON.stringify(loginVisits[0])).not.toContain('198.51.100');
                 expect(loginVisits[0].countryCode).toBe('IN');
 
                 // Refresh /goodbye redirects verified visitor directly to /goodbye/questions
@@ -620,6 +630,383 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
             } finally {
                 jest.useRealTimers();
             }
+        });
+    });
+
+    describe('Forensic Geographic Analytics, Conflicts, Exports & Evidence Holds', () => {
+        it('escapes CSV formula injection and parses verified ASN/ISP and browser categories', () => {
+            expect(escapeCsvCell('=CMD|\' /C calc\'!A0')).toBe('"\'=CMD|\' /C calc\'!A0"');
+            expect(escapeCsvCell('+SUM(A1:A2)')).toBe('"\'+SUM(A1:A2)"');
+            expect(escapeCsvCell('@evil')).toBe('"\'@evil"');
+            expect(escapeCsvCell('safe "value"')).toBe('"safe ""value"""');
+            expect(parseAsnAndOrg('AS28910 Uztelecom JSC')).toEqual({ asn: 'AS28910', ispOrg: 'Uztelecom JSC' });
+            expect(parseAsnAndOrg('Example Telecom', 'AS12345')).toEqual({ asn: 'AS12345', ispOrg: 'Example Telecom' });
+            expect(parseAsnAndOrg(null, null)).toEqual({ asn: null, ispOrg: null });
+            expect(normalizeBrowserCategory('Chrome')).toBe('Chrome');
+            expect(normalizeBrowserCategory('Opera')).toBe('Other');
+            expect(normalizeBrowserCategory(null)).toBe('Unknown');
+        });
+
+        it('enforces admin RBAC on all new forensic, evidence, network, and privacy endpoints', async () => {
+            await request(app).get('/api/goodbye/admin/evidence').expect(401);
+            await request(app).get('/api/goodbye/admin/privacy/history').expect(401);
+            await request(app).get('/api/goodbye/admin/analytics/networks/compare?ranges=144.124.192.0/24').expect(401);
+            await request(app).get('/api/goodbye/admin/analytics/sessions/sr_test').expect(401);
+            await request(app).get('/api/goodbye/admin/analytics/export?format=csv').expect(401);
+
+            const userAgent = request.agent(app);
+            const suffix = Date.now() + 9;
+            const csrf = await getCsrf(userAgent);
+            await userAgent.post('/signup').send({
+                _csrf: csrf,
+                username: `nonadmin_${suffix}`,
+                email: `nonadmin_${suffix}@example.com`,
+                password: 'Password123',
+                confirmPassword: 'Password123'
+            }).expect(302);
+
+            await userAgent.get('/api/goodbye/admin/evidence').expect(403);
+            await userAgent.get('/api/goodbye/admin/privacy/history').expect(403);
+            await userAgent.get('/api/goodbye/admin/analytics/networks/compare?ranges=144.124.192.0/24').expect(403);
+            await userAgent.post('/api/goodbye/admin/evidence/holds').set('CSRF-Token', csrf).send({ reason: 'test' }).expect(403);
+        });
+
+        it('surfaces conflicting Tashkent vs Andijan geolocation estimates, supports range comparison, KPIs, and period deltas', async () => {
+            const adminAgent = request.agent(app);
+            await loginAsAdmin(adminAgent);
+
+            const now = Date.now();
+            const dayMs = 24 * 60 * 60 * 1000;
+
+            await GoodbyeVisit.create([
+                {
+                    visitorHash: 'h1',
+                    visitorKey: 'sk_uz1',
+                    sessionRef: 'sr_uzbek_01',
+                    isReturningSession: false,
+                    truncatedIp: '144.124.192.0/24',
+                    networkRange: '144.124.192.0/24',
+                    ipVersion: 'IPv4',
+                    ispOrg: 'Uztelecom',
+                    asn: 'AS28910',
+                    country: 'Uzbekistan',
+                    countryCode: 'UZ',
+                    region: 'Tashkent',
+                    city: 'Tashkent',
+                    geoSource: 'ipinfo',
+                    deviceType: 'desktop',
+                    browserType: 'Chrome',
+                    loginStatus: 'guest',
+                    requestPath: '/goodbye',
+                    httpStatus: 200,
+                    visitedAt: new Date(now - 2 * dayMs)
+                },
+                {
+                    visitorHash: 'h2',
+                    visitorKey: 'sk_uz1',
+                    sessionRef: 'sr_uzbek_01',
+                    isReturningSession: true,
+                    truncatedIp: '144.124.192.0/24',
+                    networkRange: '144.124.192.0/24',
+                    ipVersion: 'IPv4',
+                    ispOrg: 'Uztelecom',
+                    asn: 'AS28910',
+                    country: 'Uzbekistan',
+                    countryCode: 'UZ',
+                    region: 'Andijan Region',
+                    city: 'Andijan',
+                    geoSource: 'ipapi',
+                    deviceType: 'desktop',
+                    browserType: 'Chrome',
+                    loginStatus: 'logged_in',
+                    username: 'DOB Verified',
+                    requestPath: '/goodbye/login-success',
+                    httpStatus: 200,
+                    visitedAt: new Date(now - 1 * dayMs)
+                },
+                {
+                    visitorHash: 'h3',
+                    visitorKey: 'sk_uz2',
+                    sessionRef: 'sr_uzbek_02',
+                    isReturningSession: false,
+                    truncatedIp: '213.230.78.0/24',
+                    networkRange: '213.230.78.0/24',
+                    ipVersion: 'IPv4',
+                    country: 'Uzbekistan',
+                    countryCode: 'UZ',
+                    region: 'Tashkent',
+                    city: 'Tashkent',
+                    geoSource: 'headers',
+                    deviceType: 'mobile',
+                    browserType: 'Safari',
+                    loginStatus: 'guest',
+                    requestPath: '/goodbye',
+                    httpStatus: 200,
+                    visitedAt: new Date(now - 12 * dayMs) // previous 7-day period
+                }
+            ]);
+
+            const res = await adminAgent.get('/api/goodbye/admin/analytics?days=7').expect(200);
+            expect(res.body.summary.totalVisits).toBe(2);
+            expect(res.body.summary.uniqueBrowserSessions).toBe(1);
+            expect(res.body.summary.returningSessions).toBe(1);
+            expect(res.body.summary.loggedInVisits).toBe(1);
+            expect(res.body.summary.guestVisits).toBe(1);
+            expect(res.body.comparisons.available).toBe(true);
+            expect(res.body.comparisons.totalVisits.previous).toBe(1);
+
+            // Conflicting Tashkent vs Andijan MUST be surfaced, never silently merged
+            expect(res.body.geoConflicts.length).toBeGreaterThanOrEqual(1);
+            const netConflict = res.body.geoConflicts.find(c => c.key === '144.124.192.0/24');
+            expect(netConflict).toBeDefined();
+            const labels = netConflict.distinctLocations.map(l => l.label).join(' ');
+            expect(labels).toContain('Tashkent');
+            expect(labels).toContain('Andijan');
+
+            // Guest-to-auth transition captured in session correlation
+            expect(res.body.sessions[0].guestToAuthTransition).toBe(true);
+            expect(res.body.sessions[0].browserConsistency).toBe('Consistent');
+
+            // Session timeline endpoint
+            const st = await adminAgent.get('/api/goodbye/admin/analytics/sessions/sr_uzbek_01').expect(200);
+            expect(st.body.eventCount).toBe(2);
+            expect(st.body.conflicts.length).toBeGreaterThanOrEqual(1);
+
+            // Network range comparison endpoint
+            const cmp = await adminAgent.get('/api/goodbye/admin/analytics/networks/compare?ranges=144.124.192.0/24,144.124.193.0/24,213.230.78.0/24').expect(200);
+            expect(cmp.body.ranges.length).toBe(3);
+            expect(cmp.body.ranges.find(r => r.networkRef === '144.124.192.0/24').requestCount).toBe(2);
+            expect(cmp.body.ranges.find(r => r.networkRef === '144.124.193.0/24').requestCount).toBe(0);
+            expect(cmp.body.ranges.find(r => r.networkRef === '213.230.78.0/24').requestCount).toBe(1);
+
+            // Dashboard HTML renders all upgraded forensic sections
+            const html = await adminAgent.get('/goodbye/admin').expect(200);
+            expect(html.text).toContain('Forensic Accuracy Notice');
+            expect(html.text).toContain('Evidence &amp; Integrity');
+            expect(html.text).toContain('Network Analytics');
+            expect(html.text).toContain('Session Correlation');
+            expect(html.text).toContain('Visit Timeline');
+            expect(html.text).toContain('worldMapSvg');
+        });
+
+        it('creates JSON/CSV evidence exports with SHA-256 verification and protects held records from purge & deletion', async () => {
+            const adminAgent = request.agent(app);
+            await loginAsAdmin(adminAgent);
+            const csrf = await getCsrf(adminAgent);
+
+            const oldDate = new Date(Date.now() - 120 * 24 * 60 * 60 * 1000);
+            const heldVisit = await GoodbyeVisit.create({
+                visitorHash: 'ev1',
+                visitorKey: 'sk_ev1',
+                sessionRef: 'sr_ev1',
+                truncatedIp: '213.230.78.0/24',
+                country: 'Uzbekistan',
+                countryCode: 'UZ',
+                region: '=SUM(1+1)',
+                city: 'Tashkent',
+                deviceType: 'desktop',
+                browserType: 'Firefox',
+                visitedAt: oldDate
+            });
+            const unheldOldVisit = await GoodbyeVisit.create({
+                visitorHash: 'ev2',
+                visitorKey: 'sk_ev2',
+                sessionRef: 'sr_ev2',
+                truncatedIp: '144.124.193.0/24',
+                country: 'India',
+                countryCode: 'IN',
+                deviceType: 'mobile',
+                browserType: 'Chrome',
+                visitedAt: oldDate
+            });
+
+            // 1. Export CSV & verify formula neutralization + SHA-256 manifest
+            const csvRes = await adminAgent.get('/api/goodbye/admin/analytics/export?format=csv').expect(200);
+            expect(csvRes.headers['content-type']).toContain('text/csv');
+            const evId = csvRes.headers['x-evidence-id'];
+            const evHash = csvRes.headers['x-evidence-sha256'];
+            expect(evId).toMatch(/^EVD-/);
+            expect(evHash).toMatch(/^[a-f0-9]{64}$/);
+            expect(csvRes.text).toContain('"\'=SUM(1+1)"');
+
+            // 2. Verify hash match & mismatch
+            const okVerify = await adminAgent.post('/api/goodbye/admin/evidence/verify')
+                .set('CSRF-Token', csrf)
+                .send({ evidenceId: evId, fileContent: csvRes.text })
+                .expect(200);
+            expect(okVerify.body.verified).toBe(true);
+
+            const badVerify = await adminAgent.post('/api/goodbye/admin/evidence/verify')
+                .set('CSRF-Token', csrf)
+                .send({ evidenceId: evId, fileContent: csvRes.text + 'tampered' })
+                .expect(200);
+            expect(badVerify.body.verified).toBe(false);
+
+            // 3. Place preservation hold on old Uzbek record
+            const holdRes = await adminAgent.post('/api/goodbye/admin/evidence/holds')
+                .set('CSRF-Token', csrf)
+                .send({ visitIds: [String(heldVisit._id)], reason: 'Preserving historical record for review' })
+                .expect(201);
+            const holdId = holdRes.body.hold.evidenceId;
+
+            // 4. Single delete returns 409 Conflict on held record
+            await adminAgent.delete(`/api/goodbye/admin/analytics/visits/${heldVisit._id}`)
+                .set('CSRF-Token', csrf)
+                .expect(409);
+
+            // 5. Ordinary retention purge removes unheld old record, SKIPS held record!
+            const purgeRes = await adminAgent.post('/api/goodbye/admin/analytics/purge-expired')
+                .set('CSRF-Token', csrf)
+                .expect(200);
+            expect(purgeRes.body.purgedCount).toBe(1);
+            expect(purgeRes.body.skippedHeldCount).toBe(1);
+            expect(await GoodbyeVisit.countDocuments({})).toBe(1);
+            expect(await GoodbyeVisit.findById(unheldOldVisit._id)).toBeNull();
+
+            // 6. Bulk delete all=true skips held record too
+            const bulkRes = await adminAgent.delete('/api/goodbye/admin/analytics?all=true')
+                .set('CSRF-Token', csrf)
+                .expect(200);
+            expect(bulkRes.body.deletedCount).toBe(0);
+            expect(bulkRes.body.skippedHeldCount).toBe(1);
+
+            // 7. Release hold -> record becomes deletable again
+            await adminAgent.post(`/api/goodbye/admin/evidence/holds/${holdId}/release`)
+                .set('CSRF-Token', csrf)
+                .send({ releaseNote: 'Review finished.' })
+                .expect(200);
+
+            await adminAgent.delete(`/api/goodbye/admin/analytics/visits/${heldVisit._id}`)
+                .set('CSRF-Token', csrf)
+                .expect(200);
+            expect(await GoodbyeVisit.countDocuments({})).toBe(0);
+
+            // 8. Privacy audit history reflects exports and deletions from AuditLog
+            const hist = await adminAgent.get('/api/goodbye/admin/privacy/history').expect(200);
+            expect(hist.body.deletionHistory.length).toBeGreaterThanOrEqual(2);
+            expect(hist.body.adminAccessHistory.length).toBeGreaterThanOrEqual(3);
+            expect(hist.body.privacyStatus.rawIpStorage).toBe(false);
+            expect(hist.body.privacyStatus.pseudonymizationActive).toBe(true);
+        });
+    });
+
+    describe('Dynamic Goodbye DP Scheduler & Private Backend Photo Pool', () => {
+        // Minimal valid 1x1 PNG buffers (different trailing chunks/colors so bytes & hashes differ)
+        const PNG_A = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+        const PNG_B = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+
+        it('handles midnight-crossing time windows accurately', () => {
+            expect(isMinutesInWindow(23 * 60 + 30, 23 * 60, 6 * 60 + 30)).toBe(true); // 23:30 inside 23:00-06:30
+            expect(isMinutesInWindow(2 * 60, 23 * 60, 6 * 60 + 30)).toBe(true);       // 02:00 inside 23:00-06:30
+            expect(isMinutesInWindow(6 * 60 + 30, 23 * 60, 6 * 60 + 30)).toBe(false); // 06:30 outside
+            expect(isMinutesInWindow(12 * 60, 23 * 60, 6 * 60 + 30)).toBe(false);     // 12:00 outside
+        });
+
+        it('blocks unauthenticated and non-admin access to bulk DP photo pool and admin routes', async () => {
+            await request(app).get('/api/goodbye/admin/dp').expect(401);
+            await request(app).post('/api/goodbye/admin/dp/photos').expect(403); // CSRF first
+
+            const userAgent = request.agent(app);
+            const suffix = Date.now() + 21;
+            const csrf = await getCsrf(userAgent);
+            await userAgent.post('/signup').send({
+                _csrf: csrf,
+                username: `dpuser_${suffix}`,
+                email: `dpuser_${suffix}@example.com`,
+                password: 'Password123',
+                confirmPassword: 'Password123'
+            }).expect(302);
+
+            await userAgent.get('/api/goodbye/admin/dp').expect(403);
+            await userAgent.put('/api/goodbye/admin/dp/schedule').set('CSRF-Token', csrf).send({ enabled: true }).expect(403);
+
+            // Public status endpoint exposes ONLY opaque versionTag (zero photo list or filenames)
+            const status = await request(app).get('/api/goodbye/dp/status').expect(200);
+            expect(Object.keys(status.body)).toEqual(['versionTag']);
+            expect(status.body.versionTag).toBe('default');
+        });
+
+        it('bulk uploads photos to private MongoDB pool, serves ONLY the scheduled active DP, rotates dynamically, and cleans up on delete', async () => {
+            const adminAgent = request.agent(app);
+            await loginAsAdmin(adminAgent);
+            const csrf = await getCsrf(adminAgent);
+
+            // 1. Bulk upload 2 valid PNGs + 1 fake non-image buffer (fake rejected, 2 saved)
+            const upRes = await adminAgent.post('/api/goodbye/admin/dp/photos')
+                .set('CSRF-Token', csrf)
+                .attach('photos', PNG_A, { filename: 'night-icon.png', contentType: 'image/png' })
+                .attach('photos', PNG_B, { filename: 'day-icon.png', contentType: 'image/png' })
+                .attach('photos', Buffer.from('not-an-image-at-all'), { filename: 'fake.png', contentType: 'image/png' })
+                .expect(201);
+
+            expect(upRes.body.uploaded.length).toBe(2);
+            expect(upRes.body.rejected.length).toBe(1);
+            const idNight = upRes.body.uploaded[0]._id;
+            const idDay = upRes.body.uploaded[1]._id;
+
+            // 2. Configure custom schedule slots in IST (night crosses midnight 23:00 -> 06:30) with hours/min/sec interval
+            const schedRes = await adminAgent.put('/api/goodbye/admin/dp/schedule')
+                .set('CSRF-Token', csrf)
+                .send({
+                    enabled: true,
+                    mode: 'schedule_then_rotate',
+                    timezone: 'Asia/Kolkata',
+                    rotateHours: 1,
+                    rotateMinutes: 15,
+                    rotateSeconds: 30,
+                    rotateOrder: 'sequential',
+                    defaultPhotoId: idDay,
+                    slots: [
+                        { label: 'Night DP', startTime: '23:00', endTime: '06:30', days: [], photoIds: [idNight], enabled: true },
+                        { label: 'Day DP', startTime: '06:30', endTime: '23:00', days: [], photoIds: [idDay], enabled: true }
+                    ]
+                })
+                .expect(200);
+            expect(schedRes.body.schedule.rotateIntervalSeconds).toBe(4530);
+            expect(schedRes.body.schedule.rotateHours).toBe(1);
+            expect(schedRes.body.schedule.rotateMinutes).toBe(15);
+            expect(schedRes.body.schedule.rotateSeconds).toBe(30);
+
+            // 3. Verify backend resolver picks Night photo at 01:30 IST and Day photo at 12:00 IST
+            const nightActive = await resolveActiveDp(new Date('2026-12-25T20:00:00.000Z'), { includeData: true }); // 01:30 IST
+            expect(nightActive.source).toBe('photo');
+            expect(nightActive.photoId).toBe(idNight);
+            expect(nightActive.matchedSlotLabel).toBe('Night DP');
+
+            const dayActive = await resolveActiveDp(new Date('2026-12-26T06:30:00.000Z'), { includeData: true }); // 12:00 IST
+            expect(dayActive.source).toBe('photo');
+            expect(dayActive.photoId).toBe(idDay);
+            expect(dayActive.matchedSlotLabel).toBe('Day DP');
+
+            // 4. Public /goodbye/dp serves binary image bytes with no-store & opaque version header (no bulk metadata!)
+            const dpRes = await request(app)
+                .get('/goodbye/dp')
+                .expect(200);
+            expect(dpRes.headers['content-type']).toContain('image/png');
+            expect(dpRes.headers['cache-control']).toContain('no-store');
+            expect(dpRes.headers['x-goodbye-dp-version']).toMatch(/^[a-f0-9]{12}$/);
+
+            // 5. Public status leaks ONLY opaque versionTag + nextChangeInMs timing hint (zero IDs/filenames/counts)
+            const st = await request(app).get('/api/goodbye/dp/status').expect(200);
+            expect(st.body.versionTag).toBe(dpRes.headers['x-goodbye-dp-version']);
+            expect(typeof st.body.nextChangeInMs).toBe('number');
+            expect(Object.keys(st.body).sort()).toEqual(['nextChangeInMs', 'versionTag']);
+
+            // 6. Public /goodbye HTML references ONLY /goodbye/dp (never bulk IDs or filenames)
+            const gateHtml = await request(app).get('/goodbye').expect(200);
+            expect(gateHtml.text).toContain('/goodbye/dp');
+            expect(gateHtml.text).not.toContain('night-icon');
+            expect(gateHtml.text).not.toContain('day-icon');
+            expect(gateHtml.text).not.toContain(idNight);
+            expect(gateHtml.text).not.toContain(idDay);
+
+            // 7. Deleting a photo removes it from both DB and schedule slots
+            await adminAgent.delete(`/api/goodbye/admin/dp/photos/${idNight}`)
+                .set('CSRF-Token', csrf)
+                .expect(200);
+            const afterDel = await adminAgent.get('/api/goodbye/admin/dp').expect(200);
+            expect(afterDel.body.photos.length).toBe(1);
+            expect(afterDel.body.schedule.slots[0].photoIds).toEqual([]);
         });
     });
 });

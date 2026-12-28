@@ -61,6 +61,23 @@ const goodbyeAnalyticsConfigSchema = new Schema({
         type: Array,
         default: []
     },
+    // Dynamic /goodbye DP (icon) schedule configuration (references backend-only GoodbyeDpPhoto IDs)
+    dpSchedule: {
+        type: Schema.Types.Mixed,
+        default: () => ({
+            enabled: false,
+            mode: 'schedule_then_rotate',
+            timezone: process.env.GOODBYE_RELEASE_TIMEZONE || 'Asia/Kolkata',
+            rotateIntervalMinutes: 60,
+            rotateIntervalSeconds: 3600,
+            rotateHours: 1,
+            rotateMinutes: 0,
+            rotateSeconds: 0,
+            rotateOrder: 'sequential',
+            defaultPhotoId: null,
+            slots: []
+        })
+    },
     updatedBy: {
         type: String,
         default: 'system'

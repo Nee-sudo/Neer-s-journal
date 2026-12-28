@@ -1,23 +1,48 @@
 const express = require('express');
+const path = require('path');
 const crypto = require('crypto');
 const mongoose = require('mongoose');
+const multer = require('multer');
 const rateLimit = require('express-rate-limit');
 const sanitizeHtml = require('sanitize-html');
 
 const GoodbyeVisit = require('../models/goodbyeVisit');
 const GoodbyeComment = require('../models/goodbyeComment');
 const GoodbyeReadingProgress = require('../models/goodbyeReadingProgress');
+const GoodbyeEvidence = require('../models/goodbyeEvidence');
+const GoodbyeDpPhoto = require('../models/goodbyeDpPhoto');
+const { validateUploadedMedia } = require('../services/storageService');
+const {
+    MAX_DP_PHOTO_BYTES,
+    MAX_BULK_UPLOAD_COUNT,
+    normalizeDpSchedule,
+    getEffectiveDpSchedule,
+    resolveActiveDp,
+    removePhotoFromSchedule
+} = require('../services/goodbyeDpService');
 const { PERMISSIONS, ROLES, ALL_PERMISSIONS } = require('../config/permissions');
 const { authorize, logAuditAction } = require('../middleware/auth');
-const { computeVisitorKey, normalizeCountryCode, normalizeIp, isPrivateOrLocalIp, getIpinfoToken } = require('../services/geoService');
+const { computeVisitorKey, normalizeCountryCode, getIpinfoToken, countryCodeToFlag } = require('../services/geoService');
 const {
     getAnalyticsConfig,
     purgeExpiredVisits,
     recordGoodbyeVisit,
     appendPageVisited,
+    buildVisitFilter,
+    detectGeoConflicts,
     buildGeographicAnalytics,
+    getSessionTimeline,
+    compareNetworkRanges,
     buildCombinedVisitorView
 } = require('../services/goodbyeAnalyticsService');
+const {
+    createEvidenceExport,
+    verifyEvidenceExport,
+    createPreservationHold,
+    releasePreservationHold,
+    listEvidenceRecords,
+    getPrivacyAuditHistory
+} = require('../services/goodbyeEvidenceService');
 const {
     CURIOSITY_TIERS,
     getAllQuestionsFlat,
@@ -61,6 +86,22 @@ const goodbyeVerifyLimiter = rateLimit({
     max: 30,
     message: { error: 'Too many verification attempts. Please try again shortly.' }
 });
+
+const goodbyeAdminActionLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 60,
+    message: { error: 'Too many administrative export/evidence requests. Please try again shortly.' }
+});
+
+const dpPhotoUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+        fileSize: MAX_DP_PHOTO_BYTES,
+        files: MAX_BULK_UPLOAD_COUNT
+    }
+});
+
+const DEFAULT_DP_FILE = path.join(__dirname, '..', 'views', 'img', 'goodbye-eye.jpg');
 
 function sanitizePlainText(input, maxLen = 1000) {
     const cleaned = sanitizeHtml(String(input || ''), { allowedTags: [], allowedAttributes: {} });
@@ -182,11 +223,13 @@ function createGoodbyeRouter() {
                 : (user.permissions || ALL_PERMISSIONS);
 
             const cfg = await getAnalyticsConfig();
-            const [analytics, commentsCount, progressCount, questionsSummary] = await Promise.all([
-                buildGeographicAnalytics({ limit: 100 }),
+            const [analytics, commentsCount, progressCount, questionsSummary, evidenceSummary, privacyHistory] = await Promise.all([
+                buildGeographicAnalytics({ pageSize: 25 }),
                 GoodbyeComment.countDocuments({}),
                 GoodbyeReadingProgress.countDocuments({}),
-                buildAdminQuestionsSummary(cfg && cfg.customQuestions)
+                buildAdminQuestionsSummary(cfg && cfg.customQuestions),
+                listEvidenceRecords({ limit: 50 }),
+                getPrivacyAuditHistory({ limit: 50 })
             ]);
 
             return res.render('goodbye-admin', {
@@ -206,6 +249,8 @@ function createGoodbyeRouter() {
                         accessDobConfigured: Boolean((cfg && cfg.accessDob) || process.env.GOODBYE_ACCESS_DOB)
                     }
                 },
+                initialEvidence: evidenceSummary,
+                initialPrivacyHistory: privacyHistory,
                 initialMessages: {
                     preLoginMessage: (cfg && cfg.preLoginMessage) || '',
                     postLoginMessage: (cfg && cfg.postLoginMessage) || '',
@@ -493,10 +538,22 @@ function createGoodbyeRouter() {
             const [analytics, cfg] = await Promise.all([
                 buildGeographicAnalytics({
                     countryCode: req.query.countryCode,
+                    region: req.query.region,
                     deviceType: req.query.deviceType,
+                    browser: req.query.browser,
                     loginStatus: req.query.loginStatus,
+                    authStatus: req.query.authStatus,
+                    visitorType: req.query.visitorType,
+                    sessionStatus: req.query.sessionStatus,
+                    networkRef: req.query.networkRef,
+                    sessionRef: req.query.sessionRef,
+                    holdOnly: req.query.holdOnly,
                     days: req.query.days,
-                    limit: req.query.limit || 100
+                    from: req.query.from,
+                    to: req.query.to,
+                    sort: req.query.sort,
+                    page: req.query.page,
+                    pageSize: req.query.pageSize || req.query.limit
                 }),
                 getAnalyticsConfig()
             ]);
@@ -514,23 +571,233 @@ function createGoodbyeRouter() {
         }
     });
 
-    router.get('/api/goodbye/admin/analytics/export', authorize(PERMISSIONS.ANALYTICS_VIEW), async (req, res) => {
+    router.get('/api/goodbye/admin/analytics/visits/:id', authorize(PERMISSIONS.ANALYTICS_VIEW), async (req, res) => {
         try {
-            const analytics = await buildGeographicAnalytics({ limit: 500 });
+            const { id } = req.params;
+            if (!mongoose.Types.ObjectId.isValid(id)) {
+                return res.status(400).json({ error: 'Invalid visit record ID.' });
+            }
+            const visit = await GoodbyeVisit.findById(id);
+            if (!visit) {
+                return res.status(404).json({ error: 'Visit record not found.' });
+            }
+            const relatedDocs = visit.truncatedIp && visit.truncatedIp !== 'Unknown'
+                ? await GoodbyeVisit.find({ truncatedIp: visit.truncatedIp }).sort({ visitedAt: -1 }).limit(25)
+                : [visit];
+            const conflicts = detectGeoConflicts(relatedDocs || [visit]);
+            return res.json({
+                visit: {
+                    _id: visit._id,
+                    visitedAt: visit.visitedAt,
+                    lastSeenAt: visit.lastSeenAt || visit.visitedAt,
+                    createdAt: visit.createdAt,
+                    country: visit.country || 'Unknown',
+                    countryCode: normalizeCountryCode(visit.countryCode),
+                    flag: countryCodeToFlag(visit.countryCode),
+                    region: visit.region || null,
+                    city: visit.city || null,
+                    timezone: visit.timezone || null,
+                    geoSource: visit.geoSource || 'unavailable',
+                    geoStatus: conflicts.length > 0 ? 'conflicting' : (visit.geoStatus || (visit.countryCode ? 'estimated' : 'unavailable')),
+                    geoObservations: Array.isArray(visit.geoObservations) ? visit.geoObservations : [],
+                    truncatedIp: visit.truncatedIp || 'Unknown',
+                    networkRange: visit.networkRange || null,
+                    ipVersion: visit.ipVersion || 'Unknown',
+                    ispOrg: visit.ispOrg || null,
+                    asn: visit.asn || null,
+                    deviceType: visit.deviceType || 'unknown',
+                    browserType: visit.browserType || 'Unknown',
+                    loginStatus: visit.loginStatus || 'guest',
+                    accountRef: visit.userId ? `acct_${String(visit.userId).slice(-6)}` : (visit.username === 'DOB Verified' ? 'dob_verified' : null),
+                    sessionRef: visit.sessionRef || null,
+                    visitorKey: visit.visitorKey || null,
+                    incompleteSessionRecord: !visit.sessionRef,
+                    isReturningSession: typeof visit.isReturningSession === 'boolean' ? visit.isReturningSession : null,
+                    requestPath: visit.requestPath || '/goodbye',
+                    requestMethod: visit.requestMethod || 'GET',
+                    httpStatus: typeof visit.httpStatus === 'number' ? visit.httpStatus : null,
+                    pagesVisited: Array.isArray(visit.pagesVisited) ? visit.pagesVisited : ['/goodbye'],
+                    preservationHold: Boolean(visit.preservationHold),
+                    holdId: visit.holdId || null,
+                    holdReason: visit.holdReason || null,
+                    heldAt: visit.heldAt || null,
+                    heldBy: visit.heldBy || null
+                },
+                conflicts
+            });
+        } catch (err) {
+            console.error('[GoodbyeAdmin] Error fetching visit detail:', err);
+            return res.status(500).json({ error: 'Failed to load visit detail.' });
+        }
+    });
+
+    router.get('/api/goodbye/admin/analytics/sessions/:sessionRef', authorize(PERMISSIONS.ANALYTICS_VIEW), async (req, res) => {
+        try {
+            const timeline = await getSessionTimeline(req.params.sessionRef);
+            return res.json(timeline);
+        } catch (err) {
+            console.error('[GoodbyeAdmin] Error fetching session timeline:', err);
+            return res.status(500).json({ error: 'Failed to load session timeline.' });
+        }
+    });
+
+    router.get('/api/goodbye/admin/analytics/networks/compare', authorize(PERMISSIONS.ANALYTICS_VIEW), async (req, res) => {
+        try {
+            const result = await compareNetworkRanges(req.query.ranges || '');
+            return res.json(result);
+        } catch (err) {
+            console.error('[GoodbyeAdmin] Error comparing network ranges:', err);
+            return res.status(500).json({ error: 'Failed to compare network ranges.' });
+        }
+    });
+
+    router.get('/api/goodbye/admin/analytics/export', authorize(PERMISSIONS.ANALYTICS_VIEW), goodbyeAdminActionLimiter, async (req, res) => {
+        try {
+            const format = String(req.query.format || 'json').toLowerCase() === 'csv' ? 'csv' : 'json';
+            const { filter, applied, dateRange } = buildVisitFilter(req.query);
+            const result = await createEvidenceExport({
+                filter,
+                filtersSummary: applied,
+                format,
+                dateRange,
+                adminUser: req.user
+            });
+
             await logAuditAction(req, 'EXPORT_GOODBYE_ANALYTICS', '/goodbye/admin', null, {
-                totalVisits: analytics.summary.totalVisits
+                evidenceId: result.manifest.evidenceId,
+                format,
+                recordCount: result.manifest.recordCount,
+                sha256: result.sha256,
+                filters: applied
             }, 'SUCCESS');
 
-            res.setHeader('Content-Type', 'application/json; charset=utf-8');
-            res.setHeader('Content-Disposition', `attachment; filename="goodbye-geo-analytics-${new Date().toISOString().slice(0, 10)}.json"`);
-            return res.send(JSON.stringify({
-                exportedAt: new Date().toISOString(),
-                privacyNote: 'Approximate IP-based country analytics only. Full raw IP addresses are not stored or exported.',
-                ...analytics
-            }, null, 2));
+            res.setHeader('Content-Type', result.contentType);
+            res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+            res.setHeader('X-Evidence-Id', result.manifest.evidenceId);
+            res.setHeader('X-Evidence-SHA256', result.sha256);
+            return res.send(result.content);
         } catch (err) {
             console.error('[GoodbyeAdmin] Error exporting analytics:', err);
             return res.status(500).json({ error: 'Failed to export analytics.' });
+        }
+    });
+
+    // ==================== EVIDENCE & INTEGRITY ENDPOINTS ====================
+    router.get('/api/goodbye/admin/evidence', authorize(PERMISSIONS.ANALYTICS_VIEW), async (req, res) => {
+        try {
+            const data = await listEvidenceRecords({ limit: req.query.limit || 100 });
+            return res.json(data);
+        } catch (err) {
+            console.error('[GoodbyeAdmin] Error listing evidence records:', err);
+            return res.status(500).json({ error: 'Failed to load evidence records.' });
+        }
+    });
+
+    router.post('/api/goodbye/admin/evidence/verify', authorize(PERMISSIONS.ANALYTICS_VIEW), goodbyeAdminActionLimiter, async (req, res) => {
+        try {
+            const outcome = await verifyEvidenceExport({
+                evidenceId: req.body && req.body.evidenceId,
+                providedHash: req.body && req.body.sha256,
+                fileContent: req.body && req.body.fileContent,
+                adminUser: req.user
+            });
+            if (!outcome.ok) {
+                return res.status(outcome.status || 400).json({ error: outcome.error });
+            }
+            await logAuditAction(req, 'VERIFY_GOODBYE_EVIDENCE', `GoodbyeEvidence:${outcome.evidenceId}`, null, {
+                verified: outcome.verified,
+                computedSha256: outcome.computedSha256
+            }, outcome.verified ? 'SUCCESS' : 'WARNING');
+            return res.json(outcome);
+        } catch (err) {
+            console.error('[GoodbyeAdmin] Error verifying evidence:', err);
+            return res.status(500).json({ error: 'Failed to verify evidence hash.' });
+        }
+    });
+
+    router.post('/api/goodbye/admin/evidence/holds', authorize(PERMISSIONS.ANALYTICS_VIEW), goodbyeAdminActionLimiter, async (req, res) => {
+        try {
+            const body = req.body || {};
+            const { filter, dateRange } = buildVisitFilter(body);
+            const outcome = await createPreservationHold({
+                visitIds: body.visitIds,
+                filter: Object.keys(filter).length > 0 ? filter : null,
+                reason: body.reason,
+                dateRange,
+                adminUser: req.user
+            });
+            if (!outcome.ok) {
+                return res.status(outcome.status || 400).json({ error: outcome.error });
+            }
+            await logAuditAction(req, 'CREATE_PRESERVATION_HOLD', `GoodbyeEvidence:${outcome.hold.evidenceId}`, null, {
+                affectedCount: outcome.hold.affectedCount,
+                reason: outcome.hold.reason
+            }, 'SUCCESS');
+            return res.status(201).json({
+                success: `Preservation hold ${outcome.hold.evidenceId} placed on ${outcome.hold.affectedCount} record(s).`,
+                hold: outcome.hold
+            });
+        } catch (err) {
+            console.error('[GoodbyeAdmin] Error creating preservation hold:', err);
+            return res.status(500).json({ error: 'Failed to create preservation hold.' });
+        }
+    });
+
+    router.post('/api/goodbye/admin/evidence/holds/:holdId/release', authorize(PERMISSIONS.ANALYTICS_VIEW), goodbyeAdminActionLimiter, async (req, res) => {
+        try {
+            const outcome = await releasePreservationHold({
+                holdId: req.params.holdId,
+                releaseNote: req.body && req.body.releaseNote,
+                adminUser: req.user
+            });
+            if (!outcome.ok) {
+                return res.status(outcome.status || 400).json({ error: outcome.error });
+            }
+            await logAuditAction(req, 'RELEASE_PRESERVATION_HOLD', `GoodbyeEvidence:${outcome.hold.evidenceId}`, null, {
+                releasedRecordCount: outcome.releasedRecordCount,
+                releaseNote: outcome.hold.releaseNote
+            }, 'SUCCESS');
+            return res.json({
+                success: `Hold ${outcome.hold.evidenceId} released (${outcome.releasedRecordCount} record(s) eligible for ordinary retention again).`,
+                hold: outcome.hold,
+                releasedRecordCount: outcome.releasedRecordCount
+            });
+        } catch (err) {
+            console.error('[GoodbyeAdmin] Error releasing preservation hold:', err);
+            return res.status(500).json({ error: 'Failed to release preservation hold.' });
+        }
+    });
+
+    router.get('/api/goodbye/admin/privacy/history', authorize(PERMISSIONS.ANALYTICS_VIEW), async (req, res) => {
+        try {
+            const [history, heldVisitCount, activeHoldsCount] = await Promise.all([
+                getPrivacyAuditHistory({ limit: req.query.limit || 50 }),
+                GoodbyeVisit.countDocuments({ preservationHold: true }),
+                GoodbyeEvidence.countDocuments({ recordType: 'hold', status: 'active' })
+            ]);
+            return res.json({
+                ...history,
+                privacyStatus: {
+                    rawIpStorage: false,
+                    truncationFormat: 'IPv4 /24, IPv6 /48',
+                    pseudonymizationActive: true,
+                    pseudonymizationMethod: 'HMAC-SHA256 (salted, monthly rotated visitorHash + opaque sessionRef)',
+                    fingerprintingUsed: false,
+                    collectionCategories: [
+                        'Approximate IP geolocation (country/region/city estimate)',
+                        'Truncated IP / CIDR network prefix',
+                        'Coarse browser & device category from User-Agent',
+                        'Pseudonymous session reference & auth status',
+                        'Requested /goodbye path & HTTP response status',
+                        'Optional ISP/ASN when verified by provider'
+                    ],
+                    heldVisitCount,
+                    activeHoldsCount
+                }
+            });
+        } catch (err) {
+            console.error('[GoodbyeAdmin] Error loading privacy history:', err);
+            return res.status(500).json({ error: 'Failed to load privacy and audit history.' });
         }
     });
 
@@ -606,10 +873,13 @@ function createGoodbyeRouter() {
         try {
             const outcome = await purgeExpiredVisits({ force: true });
             await logAuditAction(req, 'PURGE_EXPIRED_GOODBYE_VISITS', 'GoodbyeVisit', null, outcome, 'SUCCESS');
+            const heldNote = outcome.skippedHeldCount > 0
+                ? ` (${outcome.skippedHeldCount} preservation-held record(s) skipped and protected.)`
+                : '';
             return res.json({
                 success: outcome.retentionDays === 0
                     ? 'Automatic retention is disabled (0 days). No records were purged.'
-                    : `Purged ${outcome.purgedCount} visit record(s) older than ${outcome.retentionDays} day(s).`,
+                    : `Purged ${outcome.purgedCount} visit record(s) older than ${outcome.retentionDays} day(s).${heldNote}`,
                 ...outcome
             });
         } catch (err) {
@@ -624,11 +894,17 @@ function createGoodbyeRouter() {
             if (!mongoose.Types.ObjectId.isValid(id)) {
                 return res.status(400).json({ error: 'Invalid visit record ID.' });
             }
-            const deleted = await GoodbyeVisit.findByIdAndDelete(id);
-            if (!deleted) {
+            const existing = await GoodbyeVisit.findById(id);
+            if (!existing) {
                 return res.status(404).json({ error: 'Visit record not found.' });
             }
-            await logAuditAction(req, 'DELETE_GOODBYE_VISIT', `GoodbyeVisit:${id}`, { country: deleted.country, visitedAt: deleted.visitedAt }, null, 'SUCCESS');
+            if (existing.preservationHold === true) {
+                return res.status(409).json({
+                    error: `Record is protected by active preservation hold${existing.holdId ? ' (' + existing.holdId + ')' : ''}. Release the hold before deleting.`
+                });
+            }
+            await GoodbyeVisit.findByIdAndDelete(id);
+            await logAuditAction(req, 'DELETE_GOODBYE_VISIT', `GoodbyeVisit:${id}`, { country: existing.country, visitedAt: existing.visitedAt }, null, 'SUCCESS');
             return res.json({ success: 'Visit record deleted.' });
         } catch (err) {
             console.error('[GoodbyeAdmin] Error deleting visit:', err);
@@ -639,41 +915,43 @@ function createGoodbyeRouter() {
     router.delete('/api/goodbye/admin/analytics', authorize(PERMISSIONS.ANALYTICS_VIEW), async (req, res) => {
         try {
             const { olderThanDays, countryCode, all } = req.query;
-            let filter = null;
+            let baseFilter = null;
             let description = '';
 
             if (all === 'true') {
-                filter = {};
-                description = 'all visit analytics records';
+                baseFilter = {};
+                description = 'all eligible visit analytics records';
             } else if (olderThanDays !== undefined) {
                 const days = Number(olderThanDays);
                 if (!Number.isFinite(days) || days <= 0 || days > 3650) {
                     return res.status(400).json({ error: 'olderThanDays must be a positive number between 1 and 3650.' });
                 }
                 const cutoff = new Date(Date.now() - Math.floor(days) * 24 * 60 * 60 * 1000);
-                filter = { visitedAt: { $lt: cutoff } };
-                description = `visit records older than ${Math.floor(days)} day(s)`;
+                baseFilter = { visitedAt: { $lt: cutoff } };
+                description = `eligible visit records older than ${Math.floor(days)} day(s)`;
             } else if (countryCode) {
                 if (String(countryCode).toUpperCase() === 'UNKNOWN') {
-                    filter = { country: 'Unknown' };
-                    description = 'Unknown country visit records';
+                    baseFilter = { country: 'Unknown' };
+                    description = 'eligible Unknown country visit records';
                 } else {
                     const code = normalizeCountryCode(countryCode);
                     if (!code) {
                         return res.status(400).json({ error: 'Invalid countryCode parameter.' });
                     }
-                    filter = { countryCode: code };
-                    description = `visit records for country ${code}`;
+                    baseFilter = { countryCode: code };
+                    description = `eligible visit records for country ${code}`;
                 }
             } else {
                 return res.status(400).json({ error: 'Specify all=true, olderThanDays=<N>, or countryCode=<ISO>.' });
             }
 
-            const result = await GoodbyeVisit.deleteMany(filter);
+            const skippedHeldCount = await GoodbyeVisit.countDocuments({ ...baseFilter, preservationHold: true });
+            const result = await GoodbyeVisit.deleteMany({ ...baseFilter, preservationHold: { $ne: true } });
             const deletedCount = result && typeof result.deletedCount === 'number' ? result.deletedCount : 0;
 
-            await logAuditAction(req, 'BULK_DELETE_GOODBYE_VISITS', 'GoodbyeVisit', { description }, { deletedCount }, 'SUCCESS');
-            return res.json({ success: `Deleted ${deletedCount} ${description}.`, deletedCount });
+            await logAuditAction(req, 'BULK_DELETE_GOODBYE_VISITS', 'GoodbyeVisit', { description }, { deletedCount, skippedHeldCount }, 'SUCCESS');
+            const heldNote = skippedHeldCount > 0 ? ` (${skippedHeldCount} preservation-held record(s) skipped.)` : '';
+            return res.json({ success: `Deleted ${deletedCount} ${description}.${heldNote}`, deletedCount, skippedHeldCount });
         } catch (err) {
             console.error('[GoodbyeAdmin] Error bulk deleting analytics:', err);
             return res.status(500).json({ error: 'Failed to delete analytics records.' });
@@ -770,6 +1048,279 @@ function createGoodbyeRouter() {
         }
     });
 
+    // ==================== DYNAMIC GOODBYE DP (ACTIVE-ONLY PUBLIC STREAM) ====================
+    // Strictly returns ONLY the single currently scheduled active photo bytes.
+    // Bulk uploaded photos stay private in MongoDB and are NEVER listed or exposed publicly.
+    router.get('/goodbye/dp', async (req, res) => {
+        try {
+            const active = await resolveActiveDp(new Date(), { includeData: true });
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            res.setHeader('X-Goodbye-DP-Version', active.versionTag || 'default');
+
+            if (active.source === 'photo' && active.data) {
+                const buf = Buffer.isBuffer(active.data)
+                    ? active.data
+                    : Buffer.from(active.data.buffer || active.data);
+                res.setHeader('Content-Type', active.mimeType || 'image/jpeg');
+                res.setHeader('Content-Length', buf.length);
+                return res.send(buf);
+            }
+            return res.sendFile(DEFAULT_DP_FILE);
+        } catch (err) {
+            console.error('[GoodbyeDP] Error serving active DP:', err.message);
+            res.setHeader('Cache-Control', 'no-store, private');
+            return res.sendFile(DEFAULT_DP_FILE);
+        }
+    });
+
+    // Minimal opaque version tag so frontend swaps <img> ONLY when schedule switches.
+    // Never leaks photo IDs, filenames, counts, or schedule rules.
+    router.get('/api/goodbye/dp/status', async (req, res) => {
+        try {
+            const active = await resolveActiveDp(new Date(), { includeData: false });
+            res.setHeader('Cache-Control', 'no-store, private');
+            return res.json({
+                versionTag: active.versionTag || 'default',
+                ...(active.nextChangeInMs ? { nextChangeInMs: active.nextChangeInMs } : {})
+            });
+        } catch (_) {
+            return res.json({ versionTag: 'default' });
+        }
+    });
+
+    // ==================== ADMIN-ONLY BULK DP PHOTO & SCHEDULE MANAGEMENT ====================
+    router.get('/api/goodbye/admin/dp', authorize(PERMISSIONS.ANALYTICS_VIEW), async (req, res) => {
+        try {
+            const [{ schedule }, photos, active] = await Promise.all([
+                getEffectiveDpSchedule(),
+                GoodbyeDpPhoto.find({}).sort({ createdAt: 1 }),
+                resolveActiveDp(new Date(), { includeData: false })
+            ]);
+            return res.json({
+                schedule,
+                photos: (photos || []).map(p => ({
+                    _id: String(p._id),
+                    label: p.label,
+                    mimeType: p.mimeType,
+                    sizeBytes: p.sizeBytes,
+                    enabled: p.enabled !== false,
+                    uploadedBy: p.uploadedBy || 'admin',
+                    createdAt: p.createdAt,
+                    previewUrl: `/api/goodbye/admin/dp/photos/${encodeURIComponent(String(p._id))}`
+                })),
+                activePreview: {
+                    source: active.source,
+                    photoId: active.photoId,
+                    label: active.label || 'Default Eye Emblem',
+                    matchedSlotLabel: active.matchedSlotLabel,
+                    matchedReason: active.matchedReason,
+                    versionTag: active.versionTag,
+                    timezone: active.timezone,
+                    localClock: active.localClock,
+                    localDate: active.localDate
+                },
+                limits: {
+                    maxFileBytes: MAX_DP_PHOTO_BYTES,
+                    maxBulkCount: MAX_BULK_UPLOAD_COUNT,
+                    allowedTypes: ['image/jpeg', 'image/png', 'image/webp']
+                }
+            });
+        } catch (err) {
+            console.error('[GoodbyeAdmin] Error loading DP config:', err);
+            return res.status(500).json({ error: 'Failed to load DP schedule configuration.' });
+        }
+    });
+
+    router.get('/api/goodbye/admin/dp/photos/:id', authorize(PERMISSIONS.ANALYTICS_VIEW), async (req, res) => {
+        try {
+            const { id } = req.params;
+            if (!mongoose.Types.ObjectId.isValid(id)) {
+                return res.status(400).json({ error: 'Invalid photo ID.' });
+            }
+            const photo = await GoodbyeDpPhoto.findById(id);
+            if (!photo || !photo.data) {
+                return res.status(404).json({ error: 'DP photo not found.' });
+            }
+            const buf = Buffer.isBuffer(photo.data)
+                ? photo.data
+                : Buffer.from(photo.data.buffer || photo.data);
+            res.setHeader('Content-Type', photo.mimeType || 'image/jpeg');
+            res.setHeader('Cache-Control', 'private, max-age=300');
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            return res.send(buf);
+        } catch (err) {
+            console.error('[GoodbyeAdmin] Error serving DP preview:', err);
+            return res.status(500).json({ error: 'Failed to load DP photo preview.' });
+        }
+    });
+
+    router.post('/api/goodbye/admin/dp/photos', authorize(PERMISSIONS.ANALYTICS_VIEW), goodbyeAdminActionLimiter, (req, res) => {
+        dpPhotoUpload.array('photos', MAX_BULK_UPLOAD_COUNT)(req, res, async (uploadErr) => {
+            if (uploadErr) {
+                const msg = uploadErr.code === 'LIMIT_FILE_SIZE'
+                    ? `Each photo must be ${Math.round(MAX_DP_PHOTO_BYTES / (1024 * 1024))} MB or smaller.`
+                    : (uploadErr.code === 'LIMIT_FILE_COUNT'
+                        ? `Upload up to ${MAX_BULK_UPLOAD_COUNT} photos at a time.`
+                        : uploadErr.message || 'Invalid file upload.');
+                return res.status(400).json({ error: msg });
+            }
+            try {
+                const files = Array.isArray(req.files) ? req.files : [];
+                if (files.length === 0) {
+                    return res.status(400).json({ error: 'Select one or more JPEG, PNG, or WebP photos to upload.' });
+                }
+
+                const actor = req.user ? (req.user.username || 'admin') : 'admin';
+                const saved = [];
+                const rejected = [];
+
+                for (const file of files) {
+                    const check = validateUploadedMedia(file, 'photo');
+                    if (!check.valid || file.size > MAX_DP_PHOTO_BYTES) {
+                        rejected.push({
+                            name: sanitizePlainText(file.originalname || 'file', 80),
+                            reason: file.size > MAX_DP_PHOTO_BYTES ? 'Exceeds 2 MB limit' : (check.error || 'Invalid image')
+                        });
+                        continue;
+                    }
+                    const baseLabel = sanitizePlainText(
+                        String(file.originalname || 'DP Photo').replace(/\.[^.]+$/, ''),
+                        80
+                    ) || `DP Photo ${saved.length + 1}`;
+                    const sha256 = crypto.createHash('sha256').update(file.buffer).digest('hex');
+
+                    const doc = await GoodbyeDpPhoto.create({
+                        label: baseLabel,
+                        mimeType: check.mimeType || file.mimetype,
+                        data: file.buffer,
+                        sizeBytes: file.buffer.length,
+                        sha256,
+                        enabled: true,
+                        uploadedBy: actor
+                    });
+                    saved.push({
+                        _id: String(doc._id),
+                        label: doc.label,
+                        mimeType: doc.mimeType,
+                        sizeBytes: doc.sizeBytes,
+                        enabled: true,
+                        previewUrl: `/api/goodbye/admin/dp/photos/${encodeURIComponent(String(doc._id))}`
+                    });
+                }
+
+                if (saved.length === 0) {
+                    return res.status(400).json({
+                        error: 'No valid photos were uploaded.',
+                        rejected
+                    });
+                }
+
+                await logAuditAction(req, 'UPLOAD_GOODBYE_DP_PHOTOS', 'GoodbyeDpPhoto', null, {
+                    uploadedCount: saved.length,
+                    rejectedCount: rejected.length
+                }, 'SUCCESS');
+
+                return res.status(201).json({
+                    success: `Uploaded ${saved.length} photo(s) to private backend storage${rejected.length ? ` (${rejected.length} skipped)` : ''}.`,
+                    uploaded: saved,
+                    rejected
+                });
+            } catch (err) {
+                console.error('[GoodbyeAdmin] Error saving DP photos:', err);
+                return res.status(500).json({ error: 'Failed to save uploaded DP photos.' });
+            }
+        });
+    });
+
+    router.patch('/api/goodbye/admin/dp/photos/:id', authorize(PERMISSIONS.ANALYTICS_VIEW), async (req, res) => {
+        try {
+            const { id } = req.params;
+            if (!mongoose.Types.ObjectId.isValid(id)) {
+                return res.status(400).json({ error: 'Invalid photo ID.' });
+            }
+            const update = {};
+            if (req.body && req.body.label !== undefined) {
+                const cleanLabel = sanitizePlainText(req.body.label, 80);
+                if (!cleanLabel) return res.status(400).json({ error: 'Label cannot be empty.' });
+                update.label = cleanLabel;
+            }
+            if (req.body && typeof req.body.enabled === 'boolean') {
+                update.enabled = req.body.enabled;
+            }
+            const updated = await GoodbyeDpPhoto.findByIdAndUpdate(id, { $set: update }, { new: true });
+            if (!updated) return res.status(404).json({ error: 'DP photo not found.' });
+            return res.json({
+                success: 'Photo updated.',
+                photo: {
+                    _id: String(updated._id),
+                    label: updated.label,
+                    enabled: updated.enabled !== false
+                }
+            });
+        } catch (err) {
+            console.error('[GoodbyeAdmin] Error updating DP photo:', err);
+            return res.status(500).json({ error: 'Failed to update DP photo.' });
+        }
+    });
+
+    router.delete('/api/goodbye/admin/dp/photos/:id', authorize(PERMISSIONS.ANALYTICS_VIEW), async (req, res) => {
+        try {
+            const { id } = req.params;
+            if (!mongoose.Types.ObjectId.isValid(id)) {
+                return res.status(400).json({ error: 'Invalid photo ID.' });
+            }
+            const deleted = await GoodbyeDpPhoto.findByIdAndDelete(id);
+            if (!deleted) return res.status(404).json({ error: 'DP photo not found.' });
+            await removePhotoFromSchedule(id);
+            await logAuditAction(req, 'DELETE_GOODBYE_DP_PHOTO', `GoodbyeDpPhoto:${id}`, { label: deleted.label }, null, 'SUCCESS');
+            return res.json({ success: 'Photo removed from backend pool and schedule.' });
+        } catch (err) {
+            console.error('[GoodbyeAdmin] Error deleting DP photo:', err);
+            return res.status(500).json({ error: 'Failed to delete DP photo.' });
+        }
+    });
+
+    router.put('/api/goodbye/admin/dp/schedule', authorize(PERMISSIONS.ANALYTICS_VIEW), async (req, res) => {
+        try {
+            const { cfg } = await getEffectiveDpSchedule();
+            const normalized = normalizeDpSchedule(req.body || {});
+            cfg.dpSchedule = normalized;
+            cfg.updatedBy = req.user ? (req.user.username || 'admin') : 'admin';
+            if (typeof cfg.markModified === 'function') cfg.markModified('dpSchedule');
+            if (typeof cfg.save === 'function') await cfg.save();
+
+            const active = await resolveActiveDp(new Date(), { includeData: false });
+            await logAuditAction(req, 'UPDATE_GOODBYE_DP_SCHEDULE', 'GoodbyeAnalyticsConfig', null, {
+                enabled: normalized.enabled,
+                mode: normalized.mode,
+                timezone: normalized.timezone,
+                slotsCount: normalized.slots.length,
+                rotateIntervalMinutes: normalized.rotateIntervalMinutes
+            }, 'SUCCESS');
+
+            return res.json({
+                success: 'DP schedule saved and applied live.',
+                schedule: normalized,
+                activePreview: {
+                    source: active.source,
+                    photoId: active.photoId,
+                    label: active.label || 'Default Eye Emblem',
+                    matchedSlotLabel: active.matchedSlotLabel,
+                    matchedReason: active.matchedReason,
+                    versionTag: active.versionTag,
+                    timezone: active.timezone,
+                    localClock: active.localClock,
+                    localDate: active.localDate
+                }
+            });
+        } catch (err) {
+            console.error('[GoodbyeAdmin] Error saving DP schedule:', err);
+            return res.status(500).json({ error: 'Failed to save DP schedule.' });
+        }
+    });
+
     // ==================== 1. PUBLIC WELCOME & DOB GATE (/goodbye) ====================
     // STRICT SECURITY: Returns ZERO question data, progress, comments, or categories before DOB verification.
     router.get('/goodbye', async (req, res) => {
@@ -778,11 +1329,13 @@ function createGoodbyeRouter() {
                 req.session.goodbyeVisited = true;
             }
 
-            // Record anonymized geographic visit analytics
-            await recordGoodbyeVisit(req, { pagePath: '/goodbye' });
-
             // Verified visitors go straight to the question library
-            if (req.session && req.session.goodbyeVerified === true) {
+            const isVerifiedRedirect = Boolean(req.session && req.session.goodbyeVerified === true);
+
+            // Record anonymized geographic visit analytics (never breaks navigation on error)
+            await recordGoodbyeVisit(req, { pagePath: '/goodbye', httpStatus: isVerifiedRedirect ? 302 : 200 });
+
+            if (isVerifiedRedirect) {
                 return res.redirect('/goodbye/questions');
             }
 
@@ -849,15 +1402,13 @@ function createGoodbyeRouter() {
                 { new: true, upsert: true }
             );
 
-            // Track country & visit specifically upon SUCCESSFUL DOB login using server-side ipinfo.io token
-            // (never exposes the token to frontend JS; stores only truncated IP)
-            const clientPublicIpRaw = req.body && req.body.clientPublicIp ? normalizeIp(String(req.body.clientPublicIp)) : '';
-            const safeOverrideIp = (clientPublicIpRaw && !isPrivateOrLocalIp(clientPublicIpRaw)) ? clientPublicIpRaw : null;
+            // Track country & visit specifically upon SUCCESSFUL DOB login using trusted ingress IP
+            // (never trusts visitor-supplied req.body.clientPublicIp; stores only truncated IP)
             const useIpinfoProvider = Boolean(getIpinfoToken()) && process.env.NODE_ENV !== 'test';
             await recordGoodbyeVisit(req, {
                 pagePath: '/goodbye/login-success',
-                overrideIp: safeOverrideIp,
                 dobVerifiedLogin: true,
+                httpStatus: 200,
                 geoOptions: useIpinfoProvider ? { provider: 'ipinfo' } : {}
             }).catch((trackErr) => {
                 console.error('[Goodbye] Error tracking verified DOB login:', trackErr.message);

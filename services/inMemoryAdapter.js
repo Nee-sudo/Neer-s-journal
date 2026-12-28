@@ -278,14 +278,19 @@ function matchesCondition(itemVal, cond) {
             const set = cond.$nin.map(v => String(v));
             return !set.includes(String(itemVal));
         }
-        if ('$gt' in cond) {
-            return new Date(itemVal).getTime() > new Date(cond.$gt).getTime();
+        const hasRangeOp = '$gt' in cond || '$gte' in cond || '$lt' in cond || '$lte' in cond;
+        if (hasRangeOp) {
+            const itemMs = new Date(itemVal).getTime();
+            if ('$gt' in cond && !(itemMs > new Date(cond.$gt).getTime())) return false;
+            if ('$gte' in cond && !(itemMs >= new Date(cond.$gte).getTime())) return false;
+            if ('$lt' in cond && !(itemMs < new Date(cond.$lt).getTime())) return false;
+            if ('$lte' in cond && !(itemMs <= new Date(cond.$lte).getTime())) return false;
+            return true;
         }
-        if ('$gte' in cond) {
-            return new Date(itemVal).getTime() >= new Date(cond.$gte).getTime();
-        }
-        if ('$lt' in cond) {
-            return new Date(itemVal).getTime() < new Date(cond.$lt).getTime();
+        if ('$regex' in cond) {
+            const flags = typeof cond.$options === 'string' ? cond.$options : '';
+            const re = cond.$regex instanceof RegExp ? cond.$regex : new RegExp(String(cond.$regex), flags);
+            return re.test(String(itemVal ?? ''));
         }
         if ('$exists' in cond) {
             return cond.$exists ? itemVal !== undefined : itemVal === undefined;
@@ -455,6 +460,13 @@ function installInMemoryAdapter(User, isInMemoryFn) {
                                     }
                                 }
                             }
+                            if (update.$push) {
+                                for (const [field, val] of Object.entries(update.$push)) {
+                                    if (!Array.isArray(target[field])) target[field] = [];
+                                    const values = (val && typeof val === 'object' && Array.isArray(val.$each)) ? val.$each : [val];
+                                    for (const entry of values) target[field].push(entry);
+                                }
+                            }
                         }
                     }
                     target.updatedAt = new Date();
@@ -503,6 +515,32 @@ function installInMemoryAdapter(User, isInMemoryFn) {
             return { deletedCount };
         }
         return originalDeleteMany.apply(this, arguments);
+    };
+
+    const originalUpdateMany = mongoose.Model.updateMany;
+    mongoose.Model.updateMany = async function(filter = {}, update = {}) {
+        if (isInMemoryFn() || mongoose.connection.readyState !== 1) {
+            const collection = getMemoryCollection(this.modelName);
+            let modifiedCount = 0;
+            let matchedCount = 0;
+            for (const target of collection) {
+                if (matchesFilter(target, filter)) {
+                    matchedCount++;
+                    if (update.$set) Object.assign(target, update.$set);
+                    if (update.$push) {
+                        for (const [field, val] of Object.entries(update.$push)) {
+                            if (!Array.isArray(target[field])) target[field] = [];
+                            const values = (val && typeof val === 'object' && Array.isArray(val.$each)) ? val.$each : [val];
+                            for (const entry of values) target[field].push(entry);
+                        }
+                    }
+                    target.updatedAt = new Date();
+                    modifiedCount++;
+                }
+            }
+            return { matchedCount, modifiedCount };
+        }
+        return originalUpdateMany.apply(this, arguments);
     };
 
     const originalCreate = mongoose.Model.create;
