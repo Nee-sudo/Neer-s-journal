@@ -6,10 +6,12 @@ const UserContentAccess = require('../models/userContentAccess');
 const { isAuthenticated, logAuditAction } = require('../middleware/auth');
 const { evaluateContentAccess, toPublicContentDTO, isAdminOrOwner } = require('../services/accessControl');
 const {
-    fileExists,
-    readPrivateFile,
-    statPrivateFile,
-    createPrivateReadStream,
+    fileExistsAsync,
+    getPrivateMediaInfoAsync,
+    getMimeForExtension,
+    readPrivateFileAsync,
+    statPrivateFileAsync,
+    createPrivateReadStreamAsync,
     signMediaUrl,
     verifyMediaSignature
 } = require('../services/storageService');
@@ -156,9 +158,10 @@ function createContentRouter({ getPortfolioData }) {
             res.setHeader('X-Content-Type-Options', 'nosniff');
             res.setHeader('Cache-Control', 'public, max-age=300');
 
-            if (content.previewStorageKey && fileExists('previews', content.previewStorageKey)) {
-                const buf = readPrivateFile('previews', content.previewStorageKey);
-                res.setHeader('Content-Type', 'image/png');
+            if (content.previewStorageKey && await fileExistsAsync('previews', content.previewStorageKey)) {
+                const info = await getPrivateMediaInfoAsync('previews', content.previewStorageKey);
+                const buf = await readPrivateFileAsync('previews', content.previewStorageKey);
+                res.setHeader('Content-Type', info.mimeType || getMimeForExtension(content.previewStorageKey) || 'image/png');
                 return res.send(buf);
             }
 
@@ -199,12 +202,12 @@ function createContentRouter({ getPortfolioData }) {
                 return res.status(access.status || 403).json({ error: access.reason });
             }
 
-            if (!content.privateStorageKey || !fileExists('originals', content.privateStorageKey)) {
+            if (!content.privateStorageKey || !(await fileExistsAsync('originals', content.privateStorageKey))) {
                 return res.status(404).json({ error: 'Media asset not found in private storage.' });
             }
 
-            const stat = statPrivateFile('originals', content.privateStorageKey);
-            const mimeType = content.mediaMimeType || 'application/octet-stream';
+            const stat = await statPrivateFileAsync('originals', content.privateStorageKey);
+            const mimeType = content.mediaMimeType || stat.mimeType || 'application/octet-stream';
 
             res.setHeader('X-Content-Type-Options', 'nosniff');
             res.setHeader('Cache-Control', 'private, no-store, max-age=0');
@@ -224,12 +227,14 @@ function createContentRouter({ getPortfolioData }) {
                 res.setHeader('Content-Range', `bytes ${start}-${end}/${stat.size}`);
                 res.setHeader('Content-Length', chunkSize);
                 res.setHeader('Content-Type', mimeType);
-                return createPrivateReadStream('originals', content.privateStorageKey, { start, end }).pipe(res);
+                const rangeStream = await createPrivateReadStreamAsync('originals', content.privateStorageKey, { start, end });
+                return rangeStream.pipe(res);
             }
 
             res.setHeader('Content-Length', stat.size);
             res.setHeader('Content-Type', mimeType);
-            return createPrivateReadStream('originals', content.privateStorageKey).pipe(res);
+            const fullStream = await createPrivateReadStreamAsync('originals', content.privateStorageKey);
+            return fullStream.pipe(res);
         } catch (err) {
             console.error('Media streaming error:', err);
             return res.status(500).json({ error: 'Failed to stream media.' });

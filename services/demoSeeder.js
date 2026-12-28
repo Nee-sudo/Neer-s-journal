@@ -6,7 +6,7 @@ const Purchase = require('../models/purchase');
 const PaymentTransaction = require('../models/paymentTransaction');
 const UserContentAccess = require('../models/userContentAccess');
 const { ROLES } = require('../config/permissions');
-const { savePrivateOriginal, savePreviewFile } = require('./storageService');
+const { savePrivateOriginalAsync, savePreviewFileAsync, deletePrivateFileAsync } = require('./storageService');
 const { generateBlurredPreviewPng, generateDemoOriginalPng } = require('./thumbnailService');
 
 // Minimal ISO BMFF MP4 container header + box structure for demo video streaming
@@ -92,9 +92,9 @@ async function seedDemoSanctuaryData(ownerUser) {
             const match = existingContent.find(c => c.slug === p.slug && c.isDemoSample);
             if (!match && !existingSlugs.has(p.slug)) {
                 const originalBuf = generateDemoOriginalPng(p.title, 'Demo Premium Sanctuary Edition', p.palette);
-                const { storageKey, sizeBytes } = savePrivateOriginal(originalBuf, '.png');
+                const { storageKey, sizeBytes } = await savePrivateOriginalAsync(originalBuf, '.png', 'image/png');
                 const previewBuf = generateBlurredPreviewPng(originalBuf, p.slug, p.palette);
-                const { previewKey } = savePreviewFile(previewBuf, '.png');
+                const { previewKey } = await savePreviewFileAsync(previewBuf, '.png', 'image/png');
                 await Content.create({
                     title: p.title,
                     slug: p.slug,
@@ -116,16 +116,20 @@ async function seedDemoSanctuaryData(ownerUser) {
                 });
             } else if (match) {
                 // Refresh luminous scenic preview for existing demo sample cards
+                const oldKey = match.privateStorageKey;
+                const oldPrev = match.previewStorageKey;
                 const originalBuf = generateDemoOriginalPng(p.title, 'Demo Premium Sanctuary Edition', p.palette);
-                const { storageKey, sizeBytes } = savePrivateOriginal(originalBuf, '.png');
+                const { storageKey, sizeBytes } = await savePrivateOriginalAsync(originalBuf, '.png', 'image/png');
                 const previewBuf = generateBlurredPreviewPng(originalBuf, p.slug, p.palette);
-                const { previewKey } = savePreviewFile(previewBuf, '.png');
+                const { previewKey } = await savePreviewFileAsync(previewBuf, '.png', 'image/png');
                 await Content.findByIdAndUpdate(match._id, {
                     previewStorageKey: previewKey,
                     privateStorageKey: storageKey,
                     mediaMimeType: 'image/png',
                     mediaSizeBytes: sizeBytes
                 });
+                if (oldKey && oldKey !== storageKey) await deletePrivateFileAsync('originals', oldKey);
+                if (oldPrev && oldPrev !== previewKey) await deletePrivateFileAsync('previews', oldPrev);
             }
         }
         return;
@@ -183,7 +187,7 @@ async function seedDemoSanctuaryData(ownerUser) {
 
     for (const item of publicBlogs) {
         const previewBuf = generateBlurredPreviewPng(null, item.slug, item.palette);
-        const { previewKey } = savePreviewFile(previewBuf, '.png');
+        const { previewKey } = await savePreviewFileAsync(previewBuf, '.png', 'image/png');
         demoContentItems.push({
             ...item,
             previewStorageKey: previewKey,
@@ -239,7 +243,7 @@ async function seedDemoSanctuaryData(ownerUser) {
 
     for (const item of memberArticles) {
         const previewBuf = generateBlurredPreviewPng(null, item.slug, item.palette);
-        const { previewKey } = savePreviewFile(previewBuf, '.png');
+        const { previewKey } = await savePreviewFileAsync(previewBuf, '.png', 'image/png');
         demoContentItems.push({
             ...item,
             previewStorageKey: previewKey,
@@ -295,9 +299,9 @@ async function seedDemoSanctuaryData(ownerUser) {
 
     for (const p of premiumPhotos) {
         const originalBuf = generateDemoOriginalPng(p.title, 'Demo Premium Sanctuary Edition', p.palette);
-        const { storageKey, sizeBytes } = savePrivateOriginal(originalBuf, '.png');
+        const { storageKey, sizeBytes } = await savePrivateOriginalAsync(originalBuf, '.png', 'image/png');
         const previewBuf = generateBlurredPreviewPng(originalBuf, p.slug, p.palette);
-        const { previewKey } = savePreviewFile(previewBuf, '.png');
+        const { previewKey } = await savePreviewFileAsync(previewBuf, '.png', 'image/png');
 
         demoContentItems.push({
             title: p.title,
@@ -342,9 +346,9 @@ async function seedDemoSanctuaryData(ownerUser) {
 
     const demoVideoBuf = createDemoVideoBuffer();
     for (const v of premiumVideos) {
-        const { storageKey, sizeBytes } = savePrivateOriginal(demoVideoBuf, '.mp4');
+        const { storageKey, sizeBytes } = await savePrivateOriginalAsync(demoVideoBuf, '.mp4', 'video/mp4');
         const previewBuf = generateBlurredPreviewPng(null, v.slug, v.palette);
-        const { previewKey } = savePreviewFile(previewBuf, '.png');
+        const { previewKey } = await savePreviewFileAsync(previewBuf, '.png', 'image/png');
 
         demoContentItems.push({
             title: v.title,

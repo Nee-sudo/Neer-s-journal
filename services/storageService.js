@@ -1,6 +1,9 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { Readable } = require('stream');
+const mongoose = require('mongoose');
+const PrivateMedia = require('../models/privateMedia');
 
 const STORAGE_ROOT = process.env.PRIVATE_STORAGE_DIR
     ? path.resolve(process.env.PRIVATE_STORAGE_DIR)
@@ -8,6 +11,44 @@ const STORAGE_ROOT = process.env.PRIVATE_STORAGE_DIR
 
 const ORIGINALS_DIR = path.join(STORAGE_ROOT, 'originals');
 const PREVIEWS_DIR = path.join(STORAGE_ROOT, 'previews');
+
+const DOC_STORAGE_MAX_BYTES = 12 * 1024 * 1024; // 12 MB (safe margin under MongoDB's 16 MB BSON limit)
+const GRIDFS_BUCKET_NAME = 'private_media';
+
+function isMongoReady() {
+    return mongoose.connection.readyState === 1 && Boolean(mongoose.connection.db);
+}
+
+function getGridFsBucket() {
+    return new mongoose.mongo.GridFSBucket(mongoose.connection.db, {
+        bucketName: GRIDFS_BUCKET_NAME
+    });
+}
+
+function toNodeBuffer(val) {
+    if (!val) return null;
+    if (Buffer.isBuffer(val)) return val;
+    if (val.buffer) return Buffer.from(val.buffer);
+    if (val instanceof Uint8Array) return Buffer.from(val);
+    return null;
+}
+
+function getMimeForExtension(key) {
+    const ext = path.extname(String(key || '')).toLowerCase();
+    const map = {
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.png': 'image/png',
+        '.webp': 'image/webp',
+        '.mp4': 'video/mp4',
+        '.webm': 'video/webm'
+    };
+    return map[ext] || 'application/octet-stream';
+}
+
+function isReadOnlyFsError(err) {
+    return Boolean(err && ['EROFS', 'EACCES', 'EPERM', 'ENOENT'].includes(err.code));
+}
 
 function ensureStorageDirs() {
     if (!fs.existsSync(ORIGINALS_DIR)) {
@@ -161,6 +202,190 @@ function deletePrivateFile(subdir, key) {
     }
 }
 
+async function saveBufferToStorage(subdir, key, buffer, mimeType) {
+    safeResolveKey(subdir, key);
+    const resolvedMime = mimeType || getMimeForExtension(key);
+
+    if (isMongoReady()) {
+        if (buffer.length > DOC_STORAGE_MAX_BYTES) {
+            const bucket = getGridFsBucket();
+            await new Promise((resolve, reject) => {
+                const uploadStream = bucket.openUploadStream(key, {
+                    contentType: resolvedMime,
+                    metadata: { subdir, mimeType: resolvedMime }
+                });
+                uploadStream.on('error', reject);
+                uploadStream.on('finish', resolve);
+                Readable.from(buffer).pipe(uploadStream);
+            });
+            await PrivateMedia.create({
+                storageKey: key,
+                subdir,
+                storageType: 'gridfs',
+                mimeType: resolvedMime,
+                sizeBytes: buffer.length,
+                data: null
+            });
+        } else {
+            await PrivateMedia.create({
+                storageKey: key,
+                subdir,
+                storageType: 'doc',
+                mimeType: resolvedMime,
+                sizeBytes: buffer.length,
+                data: buffer
+            });
+        }
+        return { key, sizeBytes: buffer.length };
+    }
+
+    // Offline / in-memory mode: write to local private_storage, falling back to PrivateMedia if disk is read-only
+    try {
+        ensureStorageDirs();
+        const targetPath = safeResolveKey(subdir, key);
+        fs.writeFileSync(targetPath, buffer);
+    } catch (err) {
+        if (!isReadOnlyFsError(err)) throw err;
+        await PrivateMedia.create({
+            storageKey: key,
+            subdir,
+            storageType: 'doc',
+            mimeType: resolvedMime,
+            sizeBytes: buffer.length,
+            data: buffer
+        });
+    }
+    return { key, sizeBytes: buffer.length };
+}
+
+async function savePrivateOriginalAsync(buffer, ext, mimeType) {
+    const safeExt = ext && /^\.[a-z0-9]{2,5}$/i.test(ext) ? ext.toLowerCase() : '.bin';
+    const key = `${crypto.randomUUID()}${safeExt}`;
+    await saveBufferToStorage('originals', key, buffer, mimeType);
+    return { storageKey: key, sizeBytes: buffer.length };
+}
+
+async function savePreviewFileAsync(buffer, ext = '.png', mimeType) {
+    const safeExt = ext && /^\.[a-z0-9]{2,5}$/i.test(ext) ? ext.toLowerCase() : '.png';
+    const key = `${crypto.randomUUID()}_preview${safeExt}`;
+    await saveBufferToStorage('previews', key, buffer, mimeType || getMimeForExtension(safeExt));
+    return { previewKey: key };
+}
+
+async function findPrivateMediaMeta(subdir, key) {
+    safeResolveKey(subdir, key);
+    const query = PrivateMedia.findOne({ subdir, storageKey: key });
+    const doc = (query && typeof query.select === 'function')
+        ? await query.select('storageKey subdir storageType mimeType sizeBytes')
+        : await query;
+    return doc || null;
+}
+
+async function fileExistsAsync(subdir, key) {
+    if (!key) return false;
+    try {
+        safeResolveKey(subdir, key);
+        const doc = await findPrivateMediaMeta(subdir, key);
+        if (doc) return true;
+        return fileExists(subdir, key);
+    } catch {
+        return false;
+    }
+}
+
+async function getPrivateMediaInfoAsync(subdir, key) {
+    safeResolveKey(subdir, key);
+    const doc = await findPrivateMediaMeta(subdir, key);
+    if (doc) {
+        return {
+            source: doc.storageType === 'gridfs' ? 'gridfs' : 'doc',
+            mimeType: doc.mimeType || getMimeForExtension(key),
+            size: Number(doc.sizeBytes || 0)
+        };
+    }
+    const stat = statPrivateFile(subdir, key);
+    return {
+        source: 'disk',
+        mimeType: getMimeForExtension(key),
+        size: stat.size
+    };
+}
+
+async function statPrivateFileAsync(subdir, key) {
+    return getPrivateMediaInfoAsync(subdir, key);
+}
+
+async function readPrivateFileAsync(subdir, key) {
+    safeResolveKey(subdir, key);
+    const doc = await PrivateMedia.findOne({ subdir, storageKey: key });
+    if (doc) {
+        if (doc.storageType === 'gridfs' && isMongoReady()) {
+            const bucket = getGridFsBucket();
+            const chunks = [];
+            await new Promise((resolve, reject) => {
+                const stream = bucket.openDownloadStreamByName(key);
+                stream.on('data', chunk => chunks.push(chunk));
+                stream.on('error', reject);
+                stream.on('end', resolve);
+            });
+            return Buffer.concat(chunks);
+        }
+        const buf = toNodeBuffer(doc.data);
+        if (buf) return buf;
+    }
+    return readPrivateFile(subdir, key);
+}
+
+async function createPrivateReadStreamAsync(subdir, key, options) {
+    safeResolveKey(subdir, key);
+    const doc = await PrivateMedia.findOne({ subdir, storageKey: key });
+    if (doc) {
+        if (doc.storageType === 'gridfs' && isMongoReady()) {
+            const bucket = getGridFsBucket();
+            const streamOpts = {};
+            if (options && typeof options.start === 'number') {
+                streamOpts.start = options.start;
+            }
+            if (options && typeof options.end === 'number') {
+                // GridFS end offset is exclusive, whereas fs.createReadStream end is inclusive
+                streamOpts.end = options.end + 1;
+            }
+            return bucket.openDownloadStreamByName(key, streamOpts);
+        }
+        const buf = toNodeBuffer(doc.data);
+        if (buf) {
+            if (options && (typeof options.start === 'number' || typeof options.end === 'number')) {
+                const start = typeof options.start === 'number' ? options.start : 0;
+                const end = typeof options.end === 'number' ? options.end + 1 : buf.length;
+                return Readable.from(buf.subarray(start, end));
+            }
+            return Readable.from(buf);
+        }
+    }
+    return createPrivateReadStream(subdir, key, options);
+}
+
+async function deletePrivateFileAsync(subdir, key) {
+    if (!key) return;
+    try {
+        safeResolveKey(subdir, key);
+        const doc = await findPrivateMediaMeta(subdir, key);
+        if (doc) {
+            if (doc.storageType === 'gridfs' && isMongoReady()) {
+                const bucket = getGridFsBucket();
+                const files = await bucket.find({ filename: key }).toArray();
+                for (const file of files) {
+                    await bucket.delete(file._id).catch(() => {});
+                }
+            }
+            await PrivateMedia.deleteOne({ subdir, storageKey: key });
+        }
+    } catch {
+        // Ignore missing/invalid DB cleanup
+    }
+    deletePrivateFile(subdir, key);
+}
+
 function signMediaUrl(contentId, userId, ttlSeconds = 300) {
     const expires = Math.floor(Date.now() / 1000) + Number(ttlSeconds || 300);
     const payload = `${String(contentId)}:${String(userId)}:${expires}`;
@@ -198,6 +423,7 @@ module.exports = {
     MAX_VIDEO_BYTES,
     ensureStorageDirs,
     safeResolveKey,
+    getMimeForExtension,
     validateUploadedMedia,
     savePrivateOriginal,
     savePreviewFile,
@@ -206,6 +432,14 @@ module.exports = {
     statPrivateFile,
     createPrivateReadStream,
     deletePrivateFile,
+    savePrivateOriginalAsync,
+    savePreviewFileAsync,
+    fileExistsAsync,
+    getPrivateMediaInfoAsync,
+    readPrivateFileAsync,
+    statPrivateFileAsync,
+    createPrivateReadStreamAsync,
+    deletePrivateFileAsync,
     signMediaUrl,
     verifyMediaSignature
 };

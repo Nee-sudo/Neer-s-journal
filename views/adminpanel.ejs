@@ -1764,7 +1764,7 @@
                 }
                 tbody.innerHTML = adminContentCache.map(item => `
                     <tr class="border-b border-journalBorder/40 hover:bg-journalSurfaceSoft/40">
-                        <td class="p-3"><img src="${item.previewUrl}" alt="" class="w-14 h-10 object-cover rounded-lg border border-journalBorder"></td>
+                        <td class="p-3"><img src="${item.previewUrl}?v=${encodeURIComponent(item.updatedAt || Date.now())}" alt="" class="w-14 h-10 object-cover rounded-lg border border-journalBorder"></td>
                         <td class="p-3 font-bold text-journalText">${item.title}<div class="text-[10px] text-journalMuted font-normal">${item.category}</div></td>
                         <td class="p-3 uppercase text-[10px]">${item.contentType}</td>
                         <td class="p-3 uppercase text-[10px] font-bold">${item.accessLevel}</td>
@@ -1794,6 +1794,8 @@
             document.getElementById('cmsDescription').value = item.description || '';
             document.getElementById('cmsBody').value = item.body || '';
             document.getElementById('cmsTags').value = (item.tags || []).join(', ');
+            document.getElementById('cmsMediaFile').value = '';
+            document.getElementById('cmsPreviewFile').value = '';
             document.getElementById('cmsSubmitBtn').innerHTML = '<i class="fas fa-save"></i> Update Content Item';
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
@@ -1801,6 +1803,8 @@
         document.getElementById('adminContentForm')?.addEventListener('submit', async (e) => {
             e.preventDefault();
             const id = document.getElementById('cmsContentId').value;
+            const submitBtn = document.getElementById('cmsSubmitBtn');
+            const origBtnHtml = submitBtn.innerHTML;
             const fd = new FormData();
             fd.append('title', document.getElementById('cmsTitle').value);
             fd.append('contentType', document.getElementById('cmsType').value);
@@ -1817,15 +1821,32 @@
             if (mediaInput.files[0]) fd.append('mediaFile', mediaInput.files[0]);
             if (prevInput.files[0]) fd.append('previewFile', prevInput.files[0]);
 
-            const res = await fetch(id ? `/api/admin/content/${id}` : '/api/admin/content', {
-                method: id ? 'PUT' : 'POST',
-                body: fd
-            });
-            const data = await res.json();
-            showToast(data.success || data.error, res.ok ? 'success' : 'error');
-            if (res.ok) {
-                resetContentForm();
-                loadAdminContent();
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+            try {
+                const res = await fetch(id ? `/api/admin/content/${id}` : '/api/admin/content', {
+                    method: id ? 'PUT' : 'POST',
+                    body: fd
+                });
+                const rawText = await res.text();
+                let data = {};
+                try {
+                    data = rawText ? JSON.parse(rawText) : {};
+                } catch {
+                    data = { error: res.status === 413 ? 'Image file is too large for the server limit (max ~4.5 MB on serverless hosting).' : `Server error (${res.status}) while saving content.` };
+                }
+                showToast(data.success || data.error || (res.ok ? 'Saved.' : 'Error saving content.'), res.ok ? 'success' : 'error');
+                if (res.ok) {
+                    resetContentForm();
+                    loadAdminContent();
+                }
+            } catch (err) {
+                showToast('Network error while uploading content.', 'error');
+            } finally {
+                submitBtn.disabled = false;
+                if (document.getElementById('cmsContentId').value === id) {
+                    submitBtn.innerHTML = origBtnHtml;
+                }
             }
         });
 

@@ -13,11 +13,11 @@ const { sanitizeRichContent, toPublicContentDTO } = require('../services/accessC
 const {
     MAX_VIDEO_BYTES,
     validateUploadedMedia,
-    savePrivateOriginal,
-    savePreviewFile,
-    readPrivateFile,
-    fileExists,
-    deletePrivateFile
+    savePrivateOriginalAsync,
+    savePreviewFileAsync,
+    readPrivateFileAsync,
+    fileExistsAsync,
+    deletePrivateFileAsync
 } = require('../services/storageService');
 const { generateBlurredPreviewPng } = require('../services/thumbnailService');
 
@@ -105,31 +105,38 @@ function createAdminContentRouter() {
                 let mediaSizeBytes = 0;
                 let previewStorageKey = '';
                 let mediaBuf = null;
+                let mediaVal = null;
+                let previewVal = null;
 
                 if (mediaFile) {
                     const expectedKind = contentType === 'video' ? 'video' : (contentType === 'photo' ? 'photo' : 'any');
-                    const validation = validateUploadedMedia(mediaFile, expectedKind);
-                    if (!validation.valid) {
-                        return res.status(400).json({ error: validation.error });
+                    mediaVal = validateUploadedMedia(mediaFile, expectedKind);
+                    if (!mediaVal.valid) {
+                        return res.status(400).json({ error: mediaVal.error });
                     }
-                    const saved = savePrivateOriginal(mediaFile.buffer, validation.ext);
-                    privateStorageKey = saved.storageKey;
-                    mediaMimeType = validation.mimeType;
-                    mediaSizeBytes = saved.sizeBytes;
                     mediaBuf = mediaFile.buffer;
                 }
 
                 if (previewFile) {
-                    const previewVal = validateUploadedMedia(previewFile, 'photo');
+                    previewVal = validateUploadedMedia(previewFile, 'photo');
                     if (!previewVal.valid) {
-                        if (privateStorageKey) deletePrivateFile('originals', privateStorageKey);
                         return res.status(400).json({ error: `Preview image error: ${previewVal.error}` });
                     }
-                    const savedPrev = savePreviewFile(previewFile.buffer, previewVal.ext);
+                }
+
+                if (mediaFile && mediaVal) {
+                    const saved = await savePrivateOriginalAsync(mediaFile.buffer, mediaVal.ext, mediaVal.mimeType);
+                    privateStorageKey = saved.storageKey;
+                    mediaMimeType = mediaVal.mimeType;
+                    mediaSizeBytes = saved.sizeBytes;
+                }
+
+                if (previewFile && previewVal) {
+                    const savedPrev = await savePreviewFileAsync(previewFile.buffer, previewVal.ext, previewVal.mimeType);
                     previewStorageKey = savedPrev.previewKey;
                 } else {
                     const generatedPreview = generateBlurredPreviewPng(mediaBuf, cleanTitle);
-                    const savedPrev = savePreviewFile(generatedPreview, '.png');
+                    const savedPrev = await savePreviewFileAsync(generatedPreview, '.png', 'image/png');
                     previewStorageKey = savedPrev.previewKey;
                 }
 
@@ -234,32 +241,62 @@ function createAdminContentRouter() {
                 const mediaFile = req.files && req.files.mediaFile ? req.files.mediaFile[0] : null;
                 const previewFile = req.files && req.files.previewFile ? req.files.previewFile[0] : null;
 
+                let mediaVal = null;
+                let previewVal = null;
+
                 if (mediaFile) {
                     const expectedKind = doc.contentType === 'video' ? 'video' : (doc.contentType === 'photo' ? 'photo' : 'any');
-                    const validation = validateUploadedMedia(mediaFile, expectedKind);
-                    if (!validation.valid) {
-                        return res.status(400).json({ error: validation.error });
+                    mediaVal = validateUploadedMedia(mediaFile, expectedKind);
+                    if (!mediaVal.valid) {
+                        return res.status(400).json({ error: mediaVal.error });
                     }
-                    const oldKey = doc.privateStorageKey;
-                    const saved = savePrivateOriginal(mediaFile.buffer, validation.ext);
-                    doc.privateStorageKey = saved.storageKey;
-                    doc.mediaMimeType = validation.mimeType;
-                    doc.mediaSizeBytes = saved.sizeBytes;
-                    if (oldKey) deletePrivateFile('originals', oldKey);
                 }
 
                 if (previewFile) {
-                    const previewVal = validateUploadedMedia(previewFile, 'photo');
+                    previewVal = validateUploadedMedia(previewFile, 'photo');
                     if (!previewVal.valid) {
                         return res.status(400).json({ error: `Preview image error: ${previewVal.error}` });
                     }
-                    const oldPrev = doc.previewStorageKey;
-                    const savedPrev = savePreviewFile(previewFile.buffer, previewVal.ext);
-                    doc.previewStorageKey = savedPrev.previewKey;
-                    if (oldPrev) deletePrivateFile('previews', oldPrev);
                 }
 
-                await doc.save();
+                const oldKey = doc.privateStorageKey;
+                const oldPrev = doc.previewStorageKey;
+                let newOriginalKey = '';
+                let newPreviewKey = '';
+
+                try {
+                    if (mediaFile && mediaVal) {
+                        const saved = await savePrivateOriginalAsync(mediaFile.buffer, mediaVal.ext, mediaVal.mimeType);
+                        newOriginalKey = saved.storageKey;
+                        doc.privateStorageKey = saved.storageKey;
+                        doc.mediaMimeType = mediaVal.mimeType;
+                        doc.mediaSizeBytes = saved.sizeBytes;
+                    }
+
+                    if (previewFile && previewVal) {
+                        const savedPrev = await savePreviewFileAsync(previewFile.buffer, previewVal.ext, previewVal.mimeType);
+                        newPreviewKey = savedPrev.previewKey;
+                        doc.previewStorageKey = savedPrev.previewKey;
+                    } else if (mediaFile) {
+                        const generatedPreview = generateBlurredPreviewPng(mediaFile.buffer, doc.title);
+                        const savedPrev = await savePreviewFileAsync(generatedPreview, '.png', 'image/png');
+                        newPreviewKey = savedPrev.previewKey;
+                        doc.previewStorageKey = savedPrev.previewKey;
+                    }
+
+                    await doc.save();
+                } catch (saveErr) {
+                    if (newOriginalKey) await deletePrivateFileAsync('originals', newOriginalKey);
+                    if (newPreviewKey) await deletePrivateFileAsync('previews', newPreviewKey);
+                    throw saveErr;
+                }
+
+                if (newOriginalKey && oldKey && oldKey !== newOriginalKey) {
+                    await deletePrivateFileAsync('originals', oldKey);
+                }
+                if (newPreviewKey && oldPrev && oldPrev !== newPreviewKey) {
+                    await deletePrivateFileAsync('previews', oldPrev);
+                }
 
                 await logAuditAction(req, 'ADMIN_CONTENT_UPDATED', `Content:${doc.title}`, oldState, {
                     title: doc.title,
@@ -311,16 +348,16 @@ function createAdminContentRouter() {
             if (!doc) return res.status(404).json({ error: 'Content item not found.' });
 
             let sourceBuf = null;
-            if (doc.privateStorageKey && fileExists('originals', doc.privateStorageKey)) {
-                sourceBuf = readPrivateFile('originals', doc.privateStorageKey);
+            if (doc.privateStorageKey && await fileExistsAsync('originals', doc.privateStorageKey)) {
+                sourceBuf = await readPrivateFileAsync('originals', doc.privateStorageKey);
             }
 
             const previewPng = generateBlurredPreviewPng(sourceBuf, `${doc.title}_${Date.now()}`);
             const oldPrev = doc.previewStorageKey;
-            const { previewKey } = savePreviewFile(previewPng, '.png');
+            const { previewKey } = await savePreviewFileAsync(previewPng, '.png', 'image/png');
             doc.previewStorageKey = previewKey;
             await doc.save();
-            if (oldPrev) deletePrivateFile('previews', oldPrev);
+            if (oldPrev) await deletePrivateFileAsync('previews', oldPrev);
 
             await logAuditAction(req, 'ADMIN_PREVIEW_GENERATED', `Content:${doc.title}`, null, { contentId: doc._id }, 'SUCCESS');
             return res.json({
@@ -342,8 +379,8 @@ function createAdminContentRouter() {
             const doc = await Content.findById(req.params.id);
             if (!doc) return res.status(404).json({ error: 'Content item not found.' });
 
-            if (doc.privateStorageKey) deletePrivateFile('originals', doc.privateStorageKey);
-            if (doc.previewStorageKey) deletePrivateFile('previews', doc.previewStorageKey);
+            if (doc.privateStorageKey) await deletePrivateFileAsync('originals', doc.privateStorageKey);
+            if (doc.previewStorageKey) await deletePrivateFileAsync('previews', doc.previewStorageKey);
 
             await Content.findByIdAndDelete(doc._id);
             await UserContentAccess.deleteMany({ content: doc._id });
