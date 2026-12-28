@@ -142,7 +142,7 @@
                                         <div class="gb-q-card-top" style="justify-content:flex-end;">
                                             <span class="gb-q-status <%= q.isRead ? 'read' : 'unlocked' %>">
                                                 <i class="fas <%= q.isRead ? 'fa-check-circle' : 'fa-unlock-alt' %>"></i>
-                                                <%= q.isRead ? 'Open until 9:00 AM' : 'Unlocked' %>
+                                                <%= q.isRead ? ('Open until ' + progressSummary.lockLabel) : 'Unlocked' %>
                                             </span>
                                         </div>
                                         <h3 class="gb-q-text"><%= q.question %></h3>
@@ -232,13 +232,13 @@
 
         document.querySelectorAll('[data-relocked]').forEach(btn => {
             btn.addEventListener('click', () => {
-                showToast('This answer has already been read and was locked again at 9:00 AM.');
+                showToast('This answer has already been read and was locked again at <%= progressSummary.lockLabel %>.');
             });
         });
 
         document.querySelectorAll('[data-locked-msg]').forEach(btn => {
             btn.addEventListener('click', () => {
-                showToast('This answer is locked. Questions unlock sequentially between 12:30 AM and 9:00 AM.');
+                showToast('This answer is locked. Questions unlock sequentially between <%= progressSummary.releaseLabel %> and <%= progressSummary.lockLabel %>.');
             });
         });
 

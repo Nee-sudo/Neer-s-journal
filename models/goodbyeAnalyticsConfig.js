@@ -30,7 +30,7 @@ const goodbyeAnalyticsConfigSchema = new Schema({
         type: Number,
         default: 0
     },
-    // Admin-configurable release timezone (default: Asia/Kolkata, daily release at 12:30 AM)
+    // Admin-configurable release timezone (default: Asia/Kolkata, daily release at 11:00 PM)
     releaseTimezone: {
         type: String,
         default: () => process.env.GOODBYE_RELEASE_TIMEZONE || 'Asia/Kolkata'

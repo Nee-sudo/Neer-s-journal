@@ -133,7 +133,7 @@ function getQuestionByNum(num, customQuestions = null) {
 }
 
 /**
- * Computes the next 12:30 AM (00:30) local release timestamp in the configured timezone
+ * Computes the next 11:00 PM (23:00) local release timestamp in the configured timezone
  * strictly after the provided reference date.
  * Uses pure Intl.DateTimeFormat offset math so zero extra dependencies are needed.
  */
@@ -174,12 +174,12 @@ function getNextReleaseAt(afterDate = new Date(), timeZone = getReleaseTimezone(
     const localMs = ref.getTime() + offsetMs;
     const localDate = new Date(localMs);
 
-    // Candidate: 00:30:00 (12:30 AM) local time on the same calendar day
+    // Candidate: 23:00:00 (11:00 PM) local time on the same calendar day
     let candidateLocalMs = Date.UTC(
         localDate.getUTCFullYear(),
         localDate.getUTCMonth(),
         localDate.getUTCDate(),
-        0, 30, 0, 0
+        23, 0, 0, 0
     );
 
     if (candidateLocalMs <= localMs) {
@@ -190,7 +190,7 @@ function getNextReleaseAt(afterDate = new Date(), timeZone = getReleaseTimezone(
 }
 
 /**
- * Computes the next 9:00 AM (09:00) local re-lock timestamp strictly after the given date.
+ * Computes the next 6:30 AM (06:30) local re-lock timestamp strictly after the given date.
  */
 function getNextLockAt(afterDate = new Date(), timeZone = getReleaseTimezone()) {
     const ref = afterDate instanceof Date ? afterDate : new Date(afterDate);
@@ -198,12 +198,12 @@ function getNextLockAt(afterDate = new Date(), timeZone = getReleaseTimezone()) 
     const localMs = ref.getTime() + offsetMs;
     const localDate = new Date(localMs);
 
-    // Candidate: 09:00:00 (9:00 AM) local time on the same calendar day
+    // Candidate: 06:30:00 (6:30 AM) local time on the same calendar day
     let candidateLocalMs = Date.UTC(
         localDate.getUTCFullYear(),
         localDate.getUTCMonth(),
         localDate.getUTCDate(),
-        9, 0, 0, 0
+        6, 30, 0, 0
     );
 
     if (candidateLocalMs <= localMs) {
@@ -214,22 +214,22 @@ function getNextLockAt(afterDate = new Date(), timeZone = getReleaseTimezone()) 
 }
 
 /**
- * Returns true strictly during the daily reading window: 12:30 AM (inclusive) to 9:00 AM (exclusive).
+ * Returns true strictly during the daily reading window: 11:00 PM (inclusive) to 6:30 AM (exclusive).
  */
 function isInsideReadingWindow(date = new Date(), timeZone = getReleaseTimezone()) {
     const ref = date instanceof Date ? date : new Date(date);
     const offsetMs = getTimezoneOffsetMs(ref, timeZone);
     const localDate = new Date(ref.getTime() + offsetMs);
     const mins = localDate.getUTCHours() * 60 + localDate.getUTCMinutes();
-    return mins >= 30 && mins < 9 * 60;
+    return mins >= 23 * 60 || mins < 6 * 60 + 30;
 }
 
 /**
- * Evaluates sequential daily window release & 9:00 AM re-lock state:
- * - Questions are unblocked strictly between 12:30 AM and 9:00 AM (in configured timezone).
- * - A question that has been READ is automatically locked again at the next 9:00 AM after it was read
- *   (stays readable for the remainder of that same 12:30 AM – 9:00 AM window, then locks permanently).
- * - The next unread sequential question unlocks at the next 12:30 AM after the previous question was read.
+ * Evaluates sequential daily window release & 6:30 AM re-lock state:
+ * - Questions are unblocked strictly between 11:00 PM and 6:30 AM (in configured timezone).
+ * - A question that has been READ is automatically locked again at the next 6:30 AM after it was read
+ *   (stays readable for the remainder of that same 11:00 PM – 6:30 AM window, then locks permanently).
+ * - The next unread sequential question unlocks at the next 11:00 PM after the previous question was read.
  */
 function evaluateReleaseState(progressRecord, now = new Date(), customTimezone = null, customQuestions = null) {
     const timeZone = customTimezone || getReleaseTimezone();
@@ -264,7 +264,7 @@ function evaluateReleaseState(progressRecord, now = new Date(), customTimezone =
         let locksAt = null;
 
         if (isRead && readAt) {
-            // Read questions re-lock permanently at the 9:00 AM following their readAt
+            // Read questions re-lock permanently at the 6:30 AM following their readAt
             const relockTime = getNextLockAt(readAt, timeZone);
             if (now.getTime() >= relockTime.getTime()) {
                 unlocked = false;
@@ -273,7 +273,7 @@ function evaluateReleaseState(progressRecord, now = new Date(), customTimezone =
                 unlocked = true;
                 locksAt = relockTime;
             } else {
-                // Read outside window (rare edge case) -> locked once 9:00 AM arrives or immediately outside window
+                // Read outside window (rare edge case) -> locked once 6:30 AM arrives or immediately outside window
                 unlocked = false;
                 relocked = true;
             }
@@ -368,8 +368,8 @@ function evaluateReleaseState(progressRecord, now = new Date(), customTimezone =
     return {
         timeZone,
         windowOpen,
-        releaseLabel: '12:30 AM',
-        lockLabel: '9:00 AM',
+        releaseLabel: '11:00 PM',
+        lockLabel: '6:30 AM',
         readCount,
         remainingCount,
         percentComplete,

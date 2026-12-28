@@ -155,58 +155,83 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
             }
         });
 
-        it('calculates the next 12:30 AM unlock, 9:00 AM re-lock, and reading window accurately in IST', () => {
-            // 2026-12-25T18:00:00Z = 2026-12-25 23:30 IST -> next release is 2026-12-26 00:30 IST (2026-12-25T19:00:00Z)
-            const next1 = getNextReleaseAt(new Date('2026-12-25T18:00:00Z'), 'Asia/Kolkata');
-            expect(next1.toISOString()).toBe('2026-12-25T19:00:00.000Z');
+        it('calculates the next 11:00 PM unlock, 6:30 AM re-lock, and reading window accurately in IST', () => {
+            // 2026-12-25T16:30:00Z = 2026-12-25 22:00 IST -> next release is 2026-12-25 23:00 IST (2026-12-25T17:30:00Z)
+            const next1 = getNextReleaseAt(new Date('2026-12-25T16:30:00Z'), 'Asia/Kolkata');
+            expect(next1.toISOString()).toBe('2026-12-25T17:30:00.000Z');
 
-            // 2026-12-25T19:05:00Z = 2026-12-26 00:35 IST -> next release is 2026-12-27 00:30 IST (2026-12-26T19:00:00Z)
-            const next2 = getNextReleaseAt(new Date('2026-12-25T19:05:00Z'), 'Asia/Kolkata');
-            expect(next2.toISOString()).toBe('2026-12-26T19:00:00.000Z');
+            // 2026-12-25T17:35:00Z = 2026-12-25 23:05 IST -> next release is 2026-12-26 23:00 IST (2026-12-26T17:30:00Z)
+            const next2 = getNextReleaseAt(new Date('2026-12-25T17:35:00Z'), 'Asia/Kolkata');
+            expect(next2.toISOString()).toBe('2026-12-26T17:30:00.000Z');
 
-            // Next 9:00 AM IST after 02:00 AM IST (2026-12-25T20:30:00Z) -> same morning 09:00 IST (2026-12-26T03:30:00Z)
-            const lock1 = getNextLockAt(new Date('2026-12-25T20:30:00Z'), 'Asia/Kolkata');
-            expect(lock1.toISOString()).toBe('2026-12-26T03:30:00.000Z');
+            // 2026-12-25T20:30:00Z = 2026-12-26 02:00 IST -> next release is same day 23:00 IST (2026-12-26T17:30:00Z)
+            const next3 = getNextReleaseAt(new Date('2026-12-25T20:30:00Z'), 'Asia/Kolkata');
+            expect(next3.toISOString()).toBe('2026-12-26T17:30:00.000Z');
 
-            // Window open checks: 00:30 <= IST < 09:00
-            expect(isInsideReadingWindow(new Date('2026-12-25T18:59:00Z'), 'Asia/Kolkata')).toBe(false); // 00:29 IST
-            expect(isInsideReadingWindow(new Date('2026-12-25T19:00:00Z'), 'Asia/Kolkata')).toBe(true);  // 00:30 IST
-            expect(isInsideReadingWindow(new Date('2026-12-26T03:29:00Z'), 'Asia/Kolkata')).toBe(true);  // 08:59 IST
-            expect(isInsideReadingWindow(new Date('2026-12-26T03:30:00Z'), 'Asia/Kolkata')).toBe(false); // 09:00 IST
+            // Next 6:30 AM IST after 23:30 IST (2026-12-25T18:00:00Z) -> next morning 06:30 IST (2026-12-26T01:00:00Z)
+            const lockBeforeMidnight = getNextLockAt(new Date('2026-12-25T18:00:00Z'), 'Asia/Kolkata');
+            expect(lockBeforeMidnight.toISOString()).toBe('2026-12-26T01:00:00.000Z');
+
+            // Next 6:30 AM IST after 02:00 AM IST (2026-12-25T20:30:00Z) -> same morning 06:30 IST (2026-12-26T01:00:00Z)
+            const lockAfterMidnight = getNextLockAt(new Date('2026-12-25T20:30:00Z'), 'Asia/Kolkata');
+            expect(lockAfterMidnight.toISOString()).toBe('2026-12-26T01:00:00.000Z');
+
+            // Window open checks: IST >= 23:00 || IST < 06:30
+            expect(isInsideReadingWindow(new Date('2026-12-25T17:29:00Z'), 'Asia/Kolkata')).toBe(false); // 22:59 IST
+            expect(isInsideReadingWindow(new Date('2026-12-25T17:30:00Z'), 'Asia/Kolkata')).toBe(true);  // 23:00 IST
+            expect(isInsideReadingWindow(new Date('2026-12-25T18:30:00Z'), 'Asia/Kolkata')).toBe(true);  // 00:00 IST
+            expect(isInsideReadingWindow(new Date('2026-12-26T00:59:00Z'), 'Asia/Kolkata')).toBe(true);  // 06:29 IST
+            expect(isInsideReadingWindow(new Date('2026-12-26T01:00:00Z'), 'Asia/Kolkata')).toBe(false); // 06:30 IST
             expect(isInsideReadingWindow(new Date('2026-12-26T13:52:00Z'), 'Asia/Kolkata')).toBe(false); // 19:22 IST
 
             // Full state machine lifecycle
-            // 1. Daytime with no reads -> Q1 locked until 12:30 AM
+            // 1. Daytime with no reads -> Q1 locked until 11:00 PM
             const sDay = evaluateReleaseState(null, new Date('2026-12-26T13:52:00Z'), 'Asia/Kolkata');
             expect(sDay.windowOpen).toBe(false);
+            expect(sDay.releaseLabel).toBe('11:00 PM');
+            expect(sDay.lockLabel).toBe('6:30 AM');
             expect(sDay.statuses[0].unlocked).toBe(false);
 
-            // 2. 00:30 AM IST -> Q1 unlocked, Q2 locked
-            const sOpen = evaluateReleaseState(null, new Date('2026-12-25T19:00:00Z'), 'Asia/Kolkata');
+            // 2. 11:00 PM IST -> Q1 unlocked, Q2 locked
+            const sOpen = evaluateReleaseState(null, new Date('2026-12-25T17:30:00Z'), 'Asia/Kolkata');
             expect(sOpen.windowOpen).toBe(true);
             expect(sOpen.statuses[0].unlocked).toBe(true);
             expect(sOpen.statuses[1].unlocked).toBe(false);
 
-            // 3. Q1 read at 02:00 IST -> still open at 04:00 IST; Q2 locked
-            const progQ1 = { questionsRead: [{ num: 1, readAt: new Date('2026-12-25T20:30:00Z') }] };
+            // 3. Q1 read at 23:30 IST -> still open at 04:00 IST; Q2 locked
+            const progQ1 = { questionsRead: [{ num: 1, readAt: new Date('2026-12-25T18:00:00Z') }] };
             const sSameMorning = evaluateReleaseState(progQ1, new Date('2026-12-25T22:30:00Z'), 'Asia/Kolkata');
             expect(sSameMorning.statuses[0].unlocked).toBe(true);
             expect(sSameMorning.statuses[0].relocked).toBe(false);
             expect(sSameMorning.statuses[1].unlocked).toBe(false);
 
-            // 4. At 09:00 AM IST same day -> Q1 RE-LOCKED permanently!
-            const sAtNine = evaluateReleaseState(progQ1, new Date('2026-12-26T03:30:00Z'), 'Asia/Kolkata');
-            expect(sAtNine.windowOpen).toBe(false);
-            expect(sAtNine.statuses[0].unlocked).toBe(false);
-            expect(sAtNine.statuses[0].relocked).toBe(true);
-            expect(sAtNine.statuses[1].unlocked).toBe(false);
+            // 4. At 06:30 AM IST next morning -> Q1 RE-LOCKED permanently!
+            const sAtSixThirty = evaluateReleaseState(progQ1, new Date('2026-12-26T01:00:00Z'), 'Asia/Kolkata');
+            expect(sAtSixThirty.windowOpen).toBe(false);
+            expect(sAtSixThirty.statuses[0].unlocked).toBe(false);
+            expect(sAtSixThirty.statuses[0].relocked).toBe(true);
+            expect(sAtSixThirty.statuses[1].unlocked).toBe(false);
 
-            // 5. Next night 00:30 AM IST -> Q1 stays RE-LOCKED; Q2 UNLOCKED!
-            const sNextNight = evaluateReleaseState(progQ1, new Date('2026-12-26T19:00:00Z'), 'Asia/Kolkata');
+            // 5. Next night 11:00 PM IST -> Q1 stays RE-LOCKED; Q2 UNLOCKED!
+            const sNextNight = evaluateReleaseState(progQ1, new Date('2026-12-26T17:30:00Z'), 'Asia/Kolkata');
             expect(sNextNight.windowOpen).toBe(true);
             expect(sNextNight.statuses[0].unlocked).toBe(false);
             expect(sNextNight.statuses[0].relocked).toBe(true);
             expect(sNextNight.statuses[1].unlocked).toBe(true);
+
+            // 6. Q2 read after midnight (02:00 IST on Dec 27) -> locks at 06:30 IST same morning, Q3 unlocks at 23:00 IST Dec 27
+            const progQ2 = {
+                questionsRead: [
+                    { num: 1, readAt: new Date('2026-12-25T18:00:00Z') },
+                    { num: 2, readAt: new Date('2026-12-26T20:30:00Z') }
+                ]
+            };
+            const sQ2Morning = evaluateReleaseState(progQ2, new Date('2026-12-27T01:00:00Z'), 'Asia/Kolkata');
+            expect(sQ2Morning.statuses[1].relocked).toBe(true);
+            expect(sQ2Morning.statuses[2].unlocked).toBe(false);
+            const sQ3Open = evaluateReleaseState(progQ2, new Date('2026-12-27T17:30:00Z'), 'Asia/Kolkata');
+            expect(sQ3Open.statuses[1].relocked).toBe(true);
+            expect(sQ3Open.statuses[2].unlocked).toBe(true);
         });
     });
 
@@ -258,12 +283,12 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
             await agent.post('/api/goodbye/progress').set('CSRF-Token', csrf).send({ section: 'intro', percentComplete: 10 }).expect(401);
         });
 
-        it('5-9. Wrong DOB denied; correct DOB unlocks /goodbye/questions, hides counts/numbers/ranking labels, enforces 12:30 AM–9:00 AM window & 9:00 AM re-lock, and logout locks again', async () => {
+        it('5-9. Wrong DOB denied; correct DOB unlocks /goodbye/questions, hides counts/numbers/ranking labels, enforces 11:00 PM–6:30 AM window & 6:30 AM re-lock, and logout locks again', async () => {
             jest.useFakeTimers({
                 doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'hrtime', 'performance']
             });
             try {
-                // Set clock to 01:30 AM IST (inside 12:30 AM – 9:00 AM reading window)
+                // Set clock to 01:30 AM IST (inside 11:00 PM – 6:30 AM reading window)
                 jest.setSystemTime(new Date('2026-12-25T20:00:00.000Z'));
 
                 const agent = request.agent(app);
@@ -302,6 +327,10 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
 
                 // Question library displays all questions, NO total count 100, NO per-card Q01 badges, NO answers, NO comments, NO ranking labels
                 const lib = await agent.get('/goodbye/questions').expect(200);
+                expect(lib.text).toContain('11:00 PM');
+                expect(lib.text).toContain('6:30 AM');
+                expect(lib.text).not.toContain('12:30 AM');
+                expect(lib.text).not.toContain('9:00 AM');
                 expect(lib.text).toContain('What did I really like about you?');
                 expect(lib.text).toContain('If you remember only one thing about me, what should it be?');
                 expect(lib.text).not.toContain('All (100)');
@@ -325,7 +354,7 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
                     expect(q.tier).toBeUndefined();
                 }
 
-                // Reading Q1 works during 12:30 AM – 9:00 AM window
+                // Reading Q1 works during 11:00 PM – 6:30 AM window
                 const q1 = await agent.get('/goodbye/question/1').expect(200);
                 expect(q1.text).toContain('Your presence, your conversations');
                 expect(q1.text).toContain('A Personal Request Before You Read');
@@ -343,8 +372,8 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
                 expect(q50.text).toContain('This answer is not yet available');
                 expect(q50.text).not.toContain('someone I no longer speak to');
 
-                // Advance clock past 9:00 AM IST -> read Q1 is LOCKED again (403, ZERO answer text leaked)
-                jest.setSystemTime(new Date('2026-12-26T04:00:00.000Z')); // 09:30 AM IST
+                // Advance clock past 6:30 AM IST -> read Q1 is LOCKED again (403, ZERO answer text leaked)
+                jest.setSystemTime(new Date('2026-12-26T01:30:00.000Z')); // 07:00 AM IST
                 const q1Relocked = await agent.get('/goodbye/question/1').expect(403);
                 expect(q1Relocked.text).toContain('locked again at');
                 expect(q1Relocked.text).not.toContain('Your presence, your conversations');
@@ -508,7 +537,7 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
                 doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'hrtime', 'performance']
             });
             try {
-                // Inside 12:30 AM – 9:00 AM IST reading window so Q1 can be opened live
+                // Inside 11:00 PM – 6:30 AM IST reading window so Q1 can be opened live
                 jest.setSystemTime(new Date('2026-12-25T20:00:00.000Z'));
 
                 // Unauthenticated blocked

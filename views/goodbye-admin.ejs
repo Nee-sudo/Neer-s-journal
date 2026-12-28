@@ -414,7 +414,7 @@
                         <div>
                             <h2 style="font-family:var(--gb-font-serif); font-size:1.3rem; margin:0;">Answer Library &amp; Import / Export</h2>
                             <p style="font-size:0.78rem; color:var(--gb-muted); margin:0.2rem 0 0;">
-                                Released sequentially at <strong style="color:var(--gb-gold);">12:30 AM</strong>.
+                                Released sequentially at <strong style="color:var(--gb-gold);">11:00 PM</strong>.
                                 <span id="customQuestionsBadge" class="gb-badge" style="margin-left:0.35rem;">Default List</span>
                             </p>
                         </div>
@@ -534,7 +534,7 @@
 
                 <div class="gb-glass" style="padding:1.5rem; margin-bottom:1.25rem;">
                     <h2 style="font-family:var(--gb-font-serif); font-size:1.25rem; margin:0 0 0.45rem;">Access Gate &amp; Daily Release Schedule</h2>
-                    <p style="font-size:0.8rem; color:var(--gb-muted); margin:0 0 1rem;">Configure the date of birth required on <code>/goodbye</code> and the timezone used for the daily <strong>12:30 AM</strong> sequential release.</p>
+                    <p style="font-size:0.8rem; color:var(--gb-muted); margin:0 0 1rem;">Configure the date of birth required on <code>/goodbye</code> and the timezone used for the daily <strong>11:00 PM</strong> sequential release.</p>
                     <form id="accessConfigForm" style="display:flex; flex-wrap:wrap; gap:0.85rem; align-items:flex-end;">
                         <div style="flex:1; min-width:190px;">
                             <label for="releaseTimezoneInput" style="display:block; font-family:var(--gb-font-mono); font-size:0.66rem; text-transform:uppercase; color:var(--gb-muted); margin-bottom:0.35rem;">Release Timezone (IANA)</label>
@@ -832,7 +832,7 @@
                 if (tzInp && document.activeElement !== tzInp) tzInp.value = data.config.releaseTimezone || 'Asia/Kolkata';
                 const accessMeta = document.getElementById('accessConfigMeta');
                 if (accessMeta) {
-                    accessMeta.textContent = `DOB Gate: ${data.config.accessDobConfigured ? 'Configured' : 'Not configured yet'} • Release: 12:30 AM (${data.config.releaseTimezone || 'Asia/Kolkata'})`;
+                    accessMeta.textContent = `DOB Gate: ${data.config.accessDobConfigured ? 'Configured' : 'Not configured yet'} • Release: 11:00 PM (${data.config.releaseTimezone || 'Asia/Kolkata'})`;
                 }
                 document.getElementById('retentionMeta').textContent = data.config.lastPurgeAt
                     ? `Last purge: ${fmtDate(data.config.lastPurgeAt)} (${data.config.lastPurgeCount || 0} removed)`
@@ -867,7 +867,7 @@
                     <td style="font-family:var(--gb-font-mono); color:var(--gb-gold); font-weight:700;">${String(q.num).padStart(2, '0')}</td>
                     <td style="color:var(--gb-text); max-width:260px;">${esc(q.question)}</td>
                     <td style="color:var(--gb-muted); max-width:360px;">${esc(snippet)}</td>
-                    <td><span class="gb-badge gb-badge--gold">${q.num === 1 ? 'Day 1 Open' : 'Seq. 12:30 AM'}</span></td>
+                    <td><span class="gb-badge gb-badge--gold">${q.num === 1 ? 'Day 1 Open' : 'Seq. 11:00 PM'}</span></td>
                     <td style="text-align:right;"><button type="button" class="gb-btn-ghost" style="padding:0.25rem 0.65rem; font-size:0.72rem;" data-preview-q="${q.num}">View / Edit</button></td>
                 </tr>`;
             }).join('');

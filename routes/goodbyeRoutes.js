@@ -1057,7 +1057,7 @@ function createGoodbyeRouter() {
                 });
             }
 
-            // Record first reading timestamp atomically so next 12:30 AM window stays anchored
+            // Record first reading timestamp atomically so next 11:00 PM window stays anchored
             const now = new Date();
             const existingReadEntry = progressDoc && Array.isArray(progressDoc.questionsRead)
                 ? progressDoc.questionsRead.find(r => Number(r.num) === num)
