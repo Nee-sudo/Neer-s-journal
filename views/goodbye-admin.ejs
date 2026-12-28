@@ -136,11 +136,11 @@
                 </button>
                 <button type="button" class="gb-side-btn" data-panel="questions">
                     <span><i class="fas fa-list-ol" style="width:18px; color:var(--gb-gold);"></i> Question Management</span>
-                    <span class="gb-badge"><%= questionsCount || 100 %></span>
+                    <span class="gb-badge" id="sideQuestionsCount"><%= questionsCount || 100 %></span>
                 </button>
                 <button type="button" class="gb-side-btn" data-panel="answers">
                     <span><i class="fas fa-book-open" style="width:18px; color:var(--gb-purple);"></i> Answer Management</span>
-                    <span class="gb-badge">100</span>
+                    <span class="gb-badge" id="sideAnswersCount"><%= questionsCount || 100 %></span>
                 </button>
                 <button type="button" class="gb-side-btn" data-panel="comments">
                     <span><i class="far fa-comments" style="width:18px; color:var(--gb-gold);"></i> Comments</span>
@@ -2107,8 +2107,37 @@
                     <td style="text-align:right;"><button type="button" class="gb-btn-ghost" style="padding:0.25rem 0.65rem; font-size:0.72rem;" data-preview-q="${q.num}">Preview</button></td>
                 </tr>`).join('') || '<tr><td colspan="7" style="text-align:center; padding:1.5rem; color:var(--gb-muted);">No matching questions.</td></tr>';
 
-            document.getElementById('adminAnswersBody').innerHTML = (list || []).map(q => {
-                const rawPreview = (q.answer || []).map(p => typeof p === 'object' ? p.text : p).join(' ');
+            const qList = Array.isArray(list) ? list : [];
+            const sideQBadge = document.getElementById('sideQuestionsCount');
+            const sideABadge = document.getElementById('sideAnswersCount');
+            if (sideQBadge) sideQBadge.textContent = String(qList.length);
+            if (sideABadge) sideABadge.textContent = String(qList.length);
+
+            const formatAnswerPartPreview = (p) => {
+                if (p && typeof p === 'object') {
+                    if (Array.isArray(p.links)) {
+                        const labels = p.links.map(l => (l && (l.text || l.link)) || '').filter(Boolean);
+                        return labels.length ? `Links: ${labels.join(', ')}` : '';
+                    }
+                    return p.text || '';
+                }
+                return p === null || p === undefined ? '' : String(p);
+            };
+            const formatAnswerPartForEdit = (p) => {
+                if (p && typeof p === 'object') {
+                    if (Array.isArray(p.links)) {
+                        return p.links
+                            .filter(l => l && l.link)
+                            .map(l => `[${l.text || l.link}](${l.link})`)
+                            .join('\n');
+                    }
+                    return p.text || '';
+                }
+                return p === null || p === undefined ? '' : String(p);
+            };
+
+            document.getElementById('adminAnswersBody').innerHTML = qList.map(q => {
+                const rawPreview = (q.answer || []).map(formatAnswerPartPreview).filter(Boolean).join(' ');
                 const snippet = rawPreview.length > 110 ? rawPreview.slice(0, 110) + '…' : rawPreview;
                 return `<tr>
                     <td style="font-family:var(--gb-font-mono); color:var(--gb-gold); font-weight:700;">${String(q.num).padStart(2, '0')}</td>
@@ -2128,7 +2157,7 @@
                     document.getElementById('answerModalTitle').textContent = `Edit Question ${String(item.num).padStart(2, '0')}`;
                     document.getElementById('editQuestionNum').value = String(item.num);
                     document.getElementById('editQuestionText').value = item.question || '';
-                    document.getElementById('editAnswerText').value = (item.answer || []).map(p => (typeof p === 'object' ? p.text : p)).join('\n\n');
+                    document.getElementById('editAnswerText').value = (item.answer || []).map(formatAnswerPartForEdit).filter(Boolean).join('\n\n');
                     document.getElementById('answerModal').classList.add('open');
                 });
             });
@@ -2450,10 +2479,10 @@
             importModal.classList.remove('open');
             document.getElementById('importJsonTextarea').value = '';
             document.getElementById('importFileInput').value = '';
-            toast(out.success || 'Imported successfully.');
+            toast(out.success || 'Imported successfully.', out.skippedCount > 0 ? 'err' : 'ok');
         });
         document.getElementById('resetContentBtn').addEventListener('click', async () => {
-            if (!confirm('Reset questions & answers back to the original 100 defaults? (Page messages will be kept.)')) return;
+            if (!confirm('Reset questions & answers back to the original defaults? (Page messages will be kept.)')) return;
             const res = await fetch('/api/goodbye/admin/content/reset', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ resetMessages: false })
             });

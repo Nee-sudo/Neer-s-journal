@@ -126,8 +126,28 @@
                             <!-- Verbatim Answer -->
                             <div class="gb-answer-prose">
                                 <% (answer || []).forEach(function(part) { %>
-                                    <% if (typeof part === 'object' && part.bold) { %>
+                                    <% if (part && typeof part === 'object' && Array.isArray(part.links)) { %>
+                                        <div style="display:flex; flex-direction:column; gap:0.65rem; margin:1.25rem 0;">
+                                            <% part.links.forEach(function(item) { %>
+                                                <% if (item && item.link && /^https?:\/\//i.test(item.link)) { %>
+                                                    <a href="<%= item.link %>"
+                                                       target="_blank"
+                                                       rel="noopener noreferrer"
+                                                       class="gb-btn-ghost"
+                                                       style="justify-content:space-between; width:100%; padding:0.8rem 1.1rem; border-color:var(--gb-gold-border); background:var(--gb-gold-soft); color:var(--gb-text); text-decoration:none; font-family:var(--gb-font-sans, inherit); font-size:0.95rem;">
+                                                        <span style="display:inline-flex; align-items:center; gap:0.6rem; min-width:0; word-break:break-word;">
+                                                            <i class="fas fa-link" style="color:var(--gb-gold); flex-shrink:0;"></i>
+                                                            <span><%= item.text || item.link %></span>
+                                                        </span>
+                                                        <i class="fas fa-external-link-alt" style="color:var(--gb-gold); font-size:0.78rem; flex-shrink:0;"></i>
+                                                    </a>
+                                                <% } %>
+                                            <% }); %>
+                                        </div>
+                                    <% } else if (part && typeof part === 'object' && part.bold) { %>
                                         <p class="is-bold"><%= part.text %></p>
+                                    <% } else if (part && typeof part === 'object' && part.text !== undefined) { %>
+                                        <p><%= part.text %></p>
                                     <% } else { %>
                                         <p><%= part %></p>
                                     <% } %>

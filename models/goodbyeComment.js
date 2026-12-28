@@ -37,8 +37,7 @@ const goodbyeCommentSchema = new Schema({
     questionNum: {
         type: Number,
         default: null,
-        min: 1,
-        max: 100
+        min: 1
     },
     createdAt: {
         type: Date,

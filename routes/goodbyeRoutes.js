@@ -45,6 +45,7 @@ const {
 } = require('../services/goodbyeEvidenceService');
 const {
     CURIOSITY_TIERS,
+    sanitizeSafeHttpUrl,
     getAllQuestionsFlat,
     getQuestionByNum,
     evaluateReleaseState,
@@ -153,21 +154,67 @@ async function getEffectiveReleaseTimezone() {
     return process.env.GOODBYE_RELEASE_TIMEZONE || 'Asia/Kolkata';
 }
 
+function sanitizeLinksBlock(rawLinks) {
+    if (!Array.isArray(rawLinks)) return null;
+    const links = rawLinks
+        .map(item => {
+            if (!item || typeof item !== 'object') return null;
+            const safeUrl = sanitizeSafeHttpUrl(item.link || item.url);
+            if (!safeUrl) return null;
+            const rawText = item.text !== undefined ? item.text : item.label;
+            const text = sanitizePlainText(rawText, 200) || safeUrl;
+            return { link: safeUrl, text };
+        })
+        .filter(Boolean);
+    return links.length > 0 ? { links } : null;
+}
+
+function parseMarkdownLinksBlock(block) {
+    const lines = String(block || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (lines.length === 0) return null;
+    const links = [];
+    for (const line of lines) {
+        const match = line.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/i);
+        if (!match) return null;
+        const safeUrl = sanitizeSafeHttpUrl(match[2]);
+        const text = sanitizePlainText(match[1], 200) || safeUrl;
+        if (!safeUrl) return null;
+        links.push({ link: safeUrl, text });
+    }
+    return links.length > 0 ? { links } : null;
+}
+
 function sanitizeAnswerInput(rawAnswer) {
     if (Array.isArray(rawAnswer)) {
         return rawAnswer
             .map(part => {
-                if (part && typeof part === 'object' && part.text !== undefined) {
-                    const clean = sanitizePlainText(part.text, 5000);
-                    return clean ? { text: clean, bold: Boolean(part.bold) } : null;
+                if (part && typeof part === 'object' && !Array.isArray(part)) {
+                    if (Array.isArray(part.links)) {
+                        return sanitizeLinksBlock(part.links);
+                    }
+                    if (part.text !== undefined) {
+                        const clean = sanitizePlainText(part.text, 5000);
+                        return clean ? { text: clean, bold: Boolean(part.bold) } : null;
+                    }
+                    return null;
                 }
-                const clean = sanitizePlainText(part, 5000);
-                return clean || null;
+                if (typeof part === 'string') {
+                    const clean = sanitizePlainText(part, 5000);
+                    return clean || null;
+                }
+                return null;
             })
             .filter(Boolean);
     }
     if (typeof rawAnswer === 'string') {
-        const blocks = rawAnswer.split(/\r?\n\s*\r?\n/).map(b => sanitizePlainText(b, 5000)).filter(Boolean);
+        const blocks = rawAnswer
+            .split(/\r?\n\s*\r?\n/)
+            .map(b => {
+                const parsedLinks = parseMarkdownLinksBlock(b);
+                if (parsedLinks) return parsedLinks;
+                return sanitizePlainText(b, 5000);
+            })
+            .filter(Boolean);
         return blocks.length > 0 ? blocks : [];
     }
     return [];
@@ -180,7 +227,7 @@ async function buildAdminQuestionsSummary(customQuestions = null) {
         const list = Array.isArray(p.questionsRead) ? p.questionsRead : [];
         for (const r of list) {
             const num = Number(r && r.num);
-            if (Number.isInteger(num) && num >= 1 && num <= 100) {
+            if (Number.isInteger(num) && num >= 1) {
                 readCounts.set(num, (readCounts.get(num) || 0) + 1);
             }
         }
@@ -190,7 +237,7 @@ async function buildAdminQuestionsSummary(customQuestions = null) {
     const commentCounts = new Map();
     for (const c of commentDocs || []) {
         const num = Number(c && c.questionNum);
-        if (Number.isInteger(num) && num >= 1 && num <= 100) {
+        if (Number.isInteger(num) && num >= 1) {
             commentCounts.set(num, (commentCounts.get(num) || 0) + 1);
         }
     }
@@ -363,8 +410,8 @@ function createGoodbyeRouter() {
     router.put('/api/goodbye/admin/content/questions/:num', authorize(PERMISSIONS.ANALYTICS_VIEW), async (req, res) => {
         try {
             const num = Number(req.params.num);
-            if (!Number.isInteger(num) || num < 1 || num > 100) {
-                return res.status(400).json({ error: 'Question number must be between 1 and 100.' });
+            if (!Number.isInteger(num) || num < 1) {
+                return res.status(400).json({ error: 'Question number must be a positive integer.' });
             }
             const questionText = sanitizePlainText(req.body && req.body.question, 600);
             const answerParts = sanitizeAnswerInput(req.body && req.body.answer);
@@ -380,16 +427,21 @@ function createGoodbyeRouter() {
             if (Array.isArray(cfg.customQuestions)) {
                 for (const item of cfg.customQuestions) {
                     const n = Number(item && item.num);
-                    if (Number.isInteger(n) && n >= 1 && n <= 100) existingMap.set(n, item);
+                    if (Number.isInteger(n) && n >= 1) existingMap.set(n, item);
                 }
             }
+            const existing = existingMap.get(num);
+            const chapterNumber = (req.body && Number.isInteger(Number(req.body.chapterNumber)) && Number(req.body.chapterNumber) >= 1)
+                ? Number(req.body.chapterNumber)
+                : existing?.chapterNumber;
             const chapterTitle = req.body && req.body.chapterTitle !== undefined
                 ? sanitizePlainText(req.body.chapterTitle, 160)
-                : (existingMap.get(num)?.chapterTitle || undefined);
+                : (existing?.chapterTitle || undefined);
             existingMap.set(num, {
                 num,
                 question: questionText,
                 answer: answerParts,
+                ...(chapterNumber ? { chapterNumber } : {}),
                 ...(chapterTitle ? { chapterTitle } : {})
             });
             cfg.customQuestions = Array.from(existingMap.values()).sort((a, b) => a.num - b.num);
@@ -431,32 +483,54 @@ function createGoodbyeRouter() {
 
             const cfg = await getAnalyticsConfig();
             let importedCount = 0;
+            const skipped = [];
 
             if (rawList) {
                 const map = new Map();
                 if (!replaceAll && Array.isArray(cfg.customQuestions)) {
                     for (const item of cfg.customQuestions) {
                         const n = Number(item && item.num);
-                        if (Number.isInteger(n) && n >= 1 && n <= 100) map.set(n, item);
+                        if (Number.isInteger(n) && n >= 1) map.set(n, item);
                     }
                 }
                 for (const item of rawList) {
                     const num = Number(item && item.num);
-                    if (!Number.isInteger(num) || num < 1 || num > 100) continue;
+                    if (!Number.isInteger(num) || num < 1) {
+                        skipped.push({ num: item && item.num !== undefined ? item.num : null, reason: 'Invalid question number (must be a positive integer)' });
+                        continue;
+                    }
                     const qText = sanitizePlainText(item.question, 600);
                     const ansParts = sanitizeAnswerInput(item.answer);
-                    if (!qText || !ansParts.length) continue;
+                    if (!qText) {
+                        skipped.push({ num, reason: 'Empty question text' });
+                        continue;
+                    }
+                    if (!ansParts.length) {
+                        skipped.push({ num, reason: 'Empty or invalid answer content' });
+                        continue;
+                    }
+                    const chNum = (Number.isInteger(Number(item.chapterNumber)) && Number(item.chapterNumber) >= 1)
+                        ? Number(item.chapterNumber)
+                        : undefined;
                     const chTitle = item.chapterTitle ? sanitizePlainText(item.chapterTitle, 160) : undefined;
                     map.set(num, {
                         num,
                         question: qText,
                         answer: ansParts,
+                        ...(chNum ? { chapterNumber: chNum } : {}),
                         ...(chTitle ? { chapterTitle: chTitle } : {})
                     });
                     importedCount++;
                 }
                 if (importedCount === 0 && !rawMessages) {
-                    return res.status(400).json({ error: 'No valid questions (num 1–100 with non-empty question & answer) found in import.' });
+                    const detail = skipped.length
+                        ? ` Skipped: ${skipped.slice(0, 5).map(s => `Q${s.num ?? '?'} (${s.reason})`).join(', ')}.`
+                        : '';
+                    return res.status(400).json({
+                        error: `No valid questions with positive integer num and non-empty question & answer found in import.${detail}`,
+                        skipped,
+                        skippedCount: skipped.length
+                    });
                 }
                 cfg.customQuestions = Array.from(map.values()).sort((a, b) => a.num - b.num);
             }
@@ -478,14 +552,20 @@ function createGoodbyeRouter() {
 
             await logAuditAction(req, 'IMPORT_GOODBYE_CONTENT', '/goodbye/admin', null, {
                 importedCount,
+                skippedCount: skipped.length,
                 updatedMessages: Boolean(rawMessages),
                 replaceAll
             }, 'SUCCESS');
 
             const questions = await buildAdminQuestionsSummary(cfg.customQuestions);
+            const skippedSummary = skipped.length > 0
+                ? ` Skipped ${skipped.length}: ${skipped.slice(0, 5).map(s => `Q${s.num ?? '?'} (${s.reason})`).join(', ')}${skipped.length > 5 ? '…' : ''}.`
+                : '';
             return res.json({
-                success: `Import complete: ${importedCount} question(s) imported${rawMessages ? ' and page messages updated' : ''}.`,
+                success: `Import complete: ${importedCount} question(s) imported${rawMessages ? ' and page messages updated' : ''}.${skippedSummary}`,
                 importedCount,
+                skipped,
+                skippedCount: skipped.length,
                 messages: {
                     preLoginMessage: cfg.preLoginMessage || '',
                     postLoginMessage: cfg.postLoginMessage || '',
@@ -962,7 +1042,7 @@ function createGoodbyeRouter() {
         try {
             const filter = {};
             const qNum = Number(req.query.questionNum);
-            if (Number.isInteger(qNum) && qNum >= 1 && qNum <= 100) {
+            if (Number.isInteger(qNum) && qNum >= 1) {
                 filter.questionNum = qNum;
             }
             const comments = await GoodbyeComment.find(filter).sort({ createdAt: -1 }).limit(200);
@@ -1540,9 +1620,9 @@ function createGoodbyeRouter() {
     router.get('/goodbye/question/:num', requireGoodbyeVerified, async (req, res) => {
         try {
             const num = Number(req.params.num);
-            if (!Number.isInteger(num) || num < 1 || num > 100) {
+            if (!Number.isInteger(num) || num < 1) {
                 return res.status(404).render('error', {
-                    error: 'Question not found. Choose a question between 1 and 100.',
+                    error: 'Question not found.',
                     csrfToken: req.csrfToken ? req.csrfToken() : ''
                 });
             }
@@ -1569,7 +1649,9 @@ function createGoodbyeRouter() {
             const timeZone = await getEffectiveReleaseTimezone();
             let progressDoc = await GoodbyeReadingProgress.findOne({ visitorKey });
             let releaseState = evaluateReleaseState(progressDoc, new Date(), timeZone, customQuestions);
-            const currentStatus = releaseState.statuses.find(s => s.num === num);
+            const currentIdx = releaseState.statuses.findIndex(s => s.num === num);
+            const currentStatus = currentIdx >= 0 ? releaseState.statuses[currentIdx] : null;
+            const prevStatus = currentIdx > 0 ? releaseState.statuses[currentIdx - 1] : null;
 
             // Strictly block future/skipped answers (HTTP 403, ZERO answer text sent!)
             if (!currentStatus || !currentStatus.unlocked) {
@@ -1595,7 +1677,7 @@ function createGoodbyeRouter() {
                     unlocksAtIso: currentStatus && currentStatus.unlocksAt ? currentStatus.unlocksAt.toISOString() : null,
                     unlockTimeLabel,
                     nextQuestionStatus: null,
-                    prevNum: (num > 1 && releaseState.statuses[num - 2]?.unlocked) ? num - 1 : null,
+                    prevNum: (prevStatus && prevStatus.unlocked) ? prevStatus.num : null,
                     progressSummary: {
                         currentQuestionNum: releaseState.currentQuestionNum,
                         windowOpen: releaseState.windowOpen,
@@ -1620,7 +1702,8 @@ function createGoodbyeRouter() {
                     ? [...progressDoc.questionsRead.map(r => ({ num: Number(r.num), readAt: r.readAt || now })), { num, readAt: now }]
                     : [{ num, readAt: now }];
 
-                const computedPercent = Math.min(100, Math.round((nextReads.length / 100) * 100));
+                const totalQuestions = Math.max(1, releaseState.statuses.length);
+                const computedPercent = Math.min(100, Math.round((nextReads.length / totalQuestions) * 100));
                 progressDoc = await GoodbyeReadingProgress.findOneAndUpdate(
                     { visitorKey },
                     {
@@ -1644,7 +1727,11 @@ function createGoodbyeRouter() {
             }
 
             releaseState = evaluateReleaseState(progressDoc, now, timeZone, customQuestions);
-            const nextStatus = num < 100 ? releaseState.statuses.find(s => s.num === num + 1) : null;
+            const updatedCurrentIdx = releaseState.statuses.findIndex(s => s.num === num);
+            const nextStatus = (updatedCurrentIdx >= 0 && updatedCurrentIdx < releaseState.statuses.length - 1)
+                ? releaseState.statuses[updatedCurrentIdx + 1]
+                : null;
+            const updatedPrevStatus = updatedCurrentIdx > 0 ? releaseState.statuses[updatedCurrentIdx - 1] : null;
 
             // Strictly scope comments to THIS question only
             const comments = await GoodbyeComment.find({ questionNum: num }).sort({ createdAt: -1 }).limit(50);
@@ -1682,7 +1769,7 @@ function createGoodbyeRouter() {
                         ? formatDisplayDateTime(nextStatus.unlocksAt, releaseState.timeZone)
                         : null
                 } : null,
-                prevNum: (num > 1 && releaseState.statuses[num - 2]?.unlocked) ? num - 1 : null,
+                prevNum: (updatedPrevStatus && updatedPrevStatus.unlocked) ? updatedPrevStatus.num : null,
                 progressSummary: {
                     currentQuestionNum: releaseState.currentQuestionNum,
                     windowOpen: releaseState.windowOpen,
@@ -1793,7 +1880,7 @@ function createGoodbyeRouter() {
             let questionNum = null;
             if (req.body && req.body.questionNum !== undefined && req.body.questionNum !== null && req.body.questionNum !== '') {
                 const parsedQ = Number(req.body.questionNum);
-                if (Number.isInteger(parsedQ) && parsedQ >= 1 && parsedQ <= 100) {
+                if (Number.isInteger(parsedQ) && parsedQ >= 1) {
                     questionNum = parsedQ;
                 }
             }

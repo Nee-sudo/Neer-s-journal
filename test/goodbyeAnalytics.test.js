@@ -631,6 +631,140 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
                 jest.useRealTimers();
             }
         });
+
+        it('supports importing question 101+ with safe links answers, reporting skipped items, reading, editing, and commenting', async () => {
+            jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] });
+            jest.setSystemTime(new Date('2026-06-15T18:00:00.000Z')); // 11:30 PM IST (inside reading window)
+            try {
+                const adminAgent = request.agent(app);
+                await loginAsAdmin(adminAgent);
+                const adminCsrf = await getCsrf(adminAgent);
+
+                // Import Q101 with links + an invalid item to verify skipped reporting
+                const importRes = await adminAgent.post('/api/goodbye/admin/content/import')
+                    .set('CSRF-Token', adminCsrf)
+                    .send({
+                        questions: [
+                            {
+                                num: 101,
+                                chapterNumber: 9,
+                                chapterTitle: 'The Last Question',
+                                question: 'Who is right and who is wrong?',
+                                answer: [
+                                    {
+                                        links: [
+                                            { link: 'https://www.instagram.com/reels/Dg_8XYrIZms/', text: 'Video link' },
+                                            { link: 'https://drive.google.com/file/d/1mVPIvyWzOnvCntW4iDplNT815s-OB39F/view?usp=sharing', text: 'Conversation link' },
+                                            { link: 'javascript:alert(1)', text: 'Bad link' }
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                num: 0,
+                                question: 'Invalid question number',
+                                answer: ['Should be skipped']
+                            }
+                        ]
+                    })
+                    .expect(200);
+
+                expect(importRes.body.importedCount).toBe(1);
+                expect(importRes.body.skippedCount).toBe(1);
+                expect(importRes.body.success).toContain('Skipped 1');
+                expect(importRes.body.questions.length).toBe(101);
+
+                const q101Admin = importRes.body.questions.find(q => q.num === 101);
+                expect(q101Admin).toBeDefined();
+                expect(q101Admin.answer).toEqual([
+                    {
+                        links: [
+                            { link: 'https://www.instagram.com/reels/Dg_8XYrIZms/', text: 'Video link' },
+                            { link: 'https://drive.google.com/file/d/1mVPIvyWzOnvCntW4iDplNT815s-OB39F/view?usp=sharing', text: 'Conversation link' }
+                        ]
+                    }
+                ]);
+
+                // Export includes Q101 with its links array
+                const expRes = await adminAgent.get('/api/goodbye/admin/content/export').expect(200);
+                const exported = JSON.parse(expRes.text);
+                expect(exported.questions.length).toBe(101);
+                expect(exported.questions.find(q => q.num === 101)).toBeDefined();
+
+                // Admin dashboard page shows dynamic 101 count on both badges
+                const adminHtml = await adminAgent.get('/goodbye/admin').expect(200);
+                expect(adminHtml.text).toContain('id="sideQuestionsCount">101<');
+                expect(adminHtml.text).toContain('id="sideAnswersCount">101<');
+
+                // Visitor sees Q101 in library & API
+                const visitor = request.agent(app);
+                const vRes = await verifyDob(visitor, '2000-01-15');
+                expect(vRes.status).toBe(200);
+                const lib = await visitor.get('/goodbye/questions').expect(200);
+                expect(lib.text).toContain('Who is right and who is wrong?');
+                const apiRes = await visitor.get('/api/goodbye/questions').expect(200);
+                expect(apiRes.body.questions.length).toBe(101);
+
+                // Seed progress reading Q1..Q100 previously so Q101 is unlocked right now
+                const existingProgress = await GoodbyeReadingProgress.findOne({});
+                const reads = [];
+                const yesterday = new Date('2026-06-14T18:00:00.000Z');
+                for (let i = 1; i <= 100; i++) {
+                    reads.push({ num: i, readAt: yesterday });
+                }
+                if (existingProgress) {
+                    await GoodbyeReadingProgress.findOneAndUpdate(
+                        { visitorKey: existingProgress.visitorKey },
+                        { $set: { questionsRead: reads } },
+                        { new: true }
+                    );
+                } else {
+                    await visitor.get('/goodbye/question/1').expect(200);
+                    const created = await GoodbyeReadingProgress.findOne({});
+                    await GoodbyeReadingProgress.findOneAndUpdate(
+                        { visitorKey: created.visitorKey },
+                        { $set: { questionsRead: reads } },
+                        { new: true }
+                    );
+                }
+
+                // Q101 reader renders clickable safe links and NOT [object Object] or javascript:
+                const q101Res = await visitor.get('/goodbye/question/101').expect(200);
+                expect(q101Res.text).toContain('href="https://www.instagram.com/reels/Dg_8XYrIZms/"');
+                expect(q101Res.text).toContain('Video link');
+                expect(q101Res.text).toContain('Conversation link');
+                expect(q101Res.text).toContain('rel="noopener noreferrer"');
+                expect(q101Res.text).not.toContain('[object Object]');
+                expect(q101Res.text).not.toContain('javascript:alert');
+
+                // Commenting on Q101 succeeds (no max:100 schema error)
+                const vCsrf = await getCsrf(visitor);
+                const cRes = await visitor.post('/api/goodbye/comments')
+                    .set('CSRF-Token', vCsrf)
+                    .send({ authorName: 'Tester', message: 'Note on question 101.', questionNum: 101 })
+                    .expect(201);
+                expect(cRes.body.comment.questionNum).toBe(101);
+
+                // Admin single-question edit with markdown links block preserves { links } structure
+                const editRes = await adminAgent.put('/api/goodbye/admin/content/questions/101')
+                    .set('CSRF-Token', adminCsrf)
+                    .send({
+                        question: 'Updated Q101?',
+                        answer: '[Video link](https://www.instagram.com/reels/Dg_8XYrIZms/)\n[Conversation link](https://drive.google.com/file/d/1mVPIvyWzOnvCntW4iDplNT815s-OB39F/view?usp=sharing)'
+                    })
+                    .expect(200);
+                expect(editRes.body.question.answer).toEqual([
+                    {
+                        links: [
+                            { link: 'https://www.instagram.com/reels/Dg_8XYrIZms/', text: 'Video link' },
+                            { link: 'https://drive.google.com/file/d/1mVPIvyWzOnvCntW4iDplNT815s-OB39F/view?usp=sharing', text: 'Conversation link' }
+                        ]
+                    }
+                ]);
+            } finally {
+                jest.useRealTimers();
+            }
+        });
     });
 
     describe('Forensic Geographic Analytics, Conflicts, Exports & Evidence Holds', () => {

@@ -44,7 +44,7 @@ const goodbyeReadingProgressSchema = new Schema({
     },
     questionsRead: {
         type: [{
-            num: { type: Number, min: 1, max: 100 },
+            num: { type: Number, min: 1 },
             readAt: { type: Date, default: Date.now }
         }],
         default: []

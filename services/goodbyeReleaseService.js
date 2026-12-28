@@ -73,12 +73,64 @@ function getReleaseTimezone() {
 }
 
 function getTierForQuestion(num) {
-    return CURIOSITY_TIERS.find(t => num >= t.min && num <= t.max) || CURIOSITY_TIERS[0];
+    const matched = CURIOSITY_TIERS.find(t => num >= t.min && num <= t.max);
+    if (matched) return matched;
+    if (num > CURIOSITY_TIERS[CURIOSITY_TIERS.length - 1].max) {
+        return CURIOSITY_TIERS[CURIOSITY_TIERS.length - 1];
+    }
+    return CURIOSITY_TIERS[0];
+}
+
+function sanitizeSafeHttpUrl(rawUrl) {
+    if (typeof rawUrl !== 'string') return null;
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return null;
+    try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+        return parsed.href;
+    } catch (_) {
+        return null;
+    }
+}
+
+function normalizeStoredAnswer(rawAnswer, fallbackAnswer = []) {
+    if (Array.isArray(rawAnswer)) {
+        const normalized = [];
+        for (const p of rawAnswer) {
+            if (p && typeof p === 'object' && !Array.isArray(p)) {
+                if (Array.isArray(p.links)) {
+                    const links = p.links
+                        .map(item => {
+                            if (!item || typeof item !== 'object') return null;
+                            const safeUrl = sanitizeSafeHttpUrl(item.link || item.url);
+                            if (!safeUrl) return null;
+                            const rawText = item.text !== undefined ? item.text : item.label;
+                            const text = String(rawText || safeUrl).trim() || safeUrl;
+                            return { link: safeUrl, text };
+                        })
+                        .filter(Boolean);
+                    if (links.length > 0) normalized.push({ links });
+                } else if (p.text !== undefined) {
+                    const text = String(p.text);
+                    if (text.trim()) normalized.push({ text, bold: Boolean(p.bold) });
+                }
+            } else if (typeof p === 'string') {
+                if (p.trim()) normalized.push(p);
+            }
+        }
+        return normalized.length > 0 ? normalized : fallbackAnswer;
+    }
+    if (typeof rawAnswer === 'string' && rawAnswer.trim()) {
+        const parts = rawAnswer.split(/\r?\n\s*\r?\n/).map(s => s.trim()).filter(Boolean);
+        return parts.length > 0 ? parts : fallbackAnswer;
+    }
+    return fallbackAnswer;
 }
 
 /**
- * Returns flattened list of all 100 questions preserving verbatim question/answer text
- * along with original chapter metadata and Curiosity Category metadata.
+ * Returns flattened list of all questions (base 100 plus any custom questions beyond 100)
+ * preserving verbatim question/answer text along with chapter and Curiosity Category metadata.
  */
 function getAllQuestionsFlat(customQuestions = null) {
     const base = [];
@@ -100,35 +152,68 @@ function getAllQuestionsFlat(customQuestions = null) {
     if (!Array.isArray(customQuestions) || customQuestions.length === 0) {
         return base;
     }
+    const baseNums = new Set(base.map(q => q.num));
     const overrideMap = new Map();
     for (const item of customQuestions) {
         const n = Number(item && item.num);
-        if (Number.isInteger(n) && n >= 1 && n <= 100) {
+        if (Number.isInteger(n) && n >= 1) {
             overrideMap.set(n, item);
         }
     }
-    return base.map(orig => {
+
+    const merged = base.map(orig => {
         const ov = overrideMap.get(orig.num);
         if (!ov) return orig;
-        const normalizedAnswer = Array.isArray(ov.answer)
-            ? ov.answer.map(p => (p && typeof p === 'object' && p.text)
-                ? { text: String(p.text), bold: Boolean(p.bold) }
-                : String(p ?? ''))
-            : (typeof ov.answer === 'string' && ov.answer.trim()
-                ? ov.answer.split(/\r?\n\s*\r?\n/).map(s => s.trim()).filter(Boolean)
-                : orig.answer);
+        const normalizedAnswer = normalizeStoredAnswer(ov.answer, orig.answer);
+        const chapterNumber = (Number.isInteger(Number(ov.chapterNumber)) && Number(ov.chapterNumber) >= 1)
+            ? Number(ov.chapterNumber)
+            : orig.chapterNumber;
         return {
             ...orig,
+            chapterNumber,
+            chapterId: `chapter-${chapterNumber}`,
             question: (typeof ov.question === 'string' && ov.question.trim()) ? ov.question.trim() : orig.question,
             answer: normalizedAnswer.length > 0 ? normalizedAnswer : orig.answer,
             chapterTitle: (typeof ov.chapterTitle === 'string' && ov.chapterTitle.trim()) ? ov.chapterTitle.trim() : orig.chapterTitle
         };
     });
+
+    const lastBase = base[base.length - 1];
+    const extras = [];
+    for (const [n, ov] of overrideMap.entries()) {
+        if (baseNums.has(n)) continue;
+        const qText = (typeof ov.question === 'string') ? ov.question.trim() : '';
+        const normalizedAnswer = normalizeStoredAnswer(ov.answer, []);
+        if (!qText || normalizedAnswer.length === 0) continue;
+        const chapterNumber = (Number.isInteger(Number(ov.chapterNumber)) && Number(ov.chapterNumber) >= 1)
+            ? Number(ov.chapterNumber)
+            : (lastBase ? lastBase.chapterNumber : 9);
+        const chapterTitle = (typeof ov.chapterTitle === 'string' && ov.chapterTitle.trim())
+            ? ov.chapterTitle.trim()
+            : (lastBase ? lastBase.chapterTitle : 'The Last Question');
+        extras.push({
+            num: n,
+            question: qText,
+            answer: normalizedAnswer,
+            chapterId: `chapter-${chapterNumber}`,
+            chapterNumber,
+            chapterTitle,
+            chapterNote: null,
+            isFinal: true,
+            tier: getTierForQuestion(n)
+        });
+    }
+
+    if (extras.length > 0) {
+        extras.sort((a, b) => a.num - b.num);
+        return [...merged, ...extras].sort((a, b) => a.num - b.num);
+    }
+    return merged;
 }
 
 function getQuestionByNum(num, customQuestions = null) {
     const n = Number(num);
-    if (!Number.isInteger(n) || n < 1 || n > 100) return null;
+    if (!Number.isInteger(n) || n < 1) return null;
     return getAllQuestionsFlat(customQuestions).find(q => q.num === n) || null;
 }
 
@@ -238,8 +323,9 @@ function evaluateReleaseState(progressRecord, now = new Date(), customTimezone =
         : [];
     const readMap = new Map();
     for (const r of rawReads) {
-        if (r && Number.isInteger(Number(r.num)) && Number(r.num) >= 1 && Number(r.num) <= 100) {
-            readMap.set(Number(r.num), r.readAt ? new Date(r.readAt) : null);
+        const rNum = Number(r && r.num);
+        if (r && Number.isInteger(rNum) && rNum >= 1) {
+            readMap.set(rNum, r.readAt ? new Date(r.readAt) : null);
         }
     }
 
@@ -288,7 +374,8 @@ function evaluateReleaseState(progressRecord, now = new Date(), customTimezone =
             }
             if (firstEligibleUnread === null) firstEligibleUnread = q.num;
         } else {
-            const prevReadAt = readMap.get(q.num - 1) || null;
+            const prevQuestion = allQuestions[i - 1];
+            const prevReadAt = prevQuestion ? (readMap.get(prevQuestion.num) || null) : null;
             if (prevReadAt) {
                 const candidateUnlock = getNextReleaseAt(prevReadAt, timeZone);
                 if (now.getTime() >= candidateUnlock.getTime()) {
@@ -338,30 +425,34 @@ function evaluateReleaseState(progressRecord, now = new Date(), customTimezone =
     }
 
     // Build neutral visitor groups WITHOUT exposing curiosity ranking labels or question counts/ranges
-    const neutralSections = CURIOSITY_TIERS.map((tier, idx) => ({
-        id: `part-${idx + 1}`,
-        partNumber: idx + 1,
-        accent: tier.accent,
-        accentSoft: tier.accentSoft,
-        accentBorder: tier.accentBorder,
-        questions: statuses
-            .filter(s => s.num >= tier.min && s.num <= tier.max)
-            .map(s => ({
-                num: s.num,
-                question: s.question,
-                status: s.status,
-                unlocked: s.unlocked,
-                isRead: s.isRead,
-                relocked: s.relocked,
-                readAt: s.readAt,
-                unlocksAt: s.unlocksAt,
-                locksAt: s.locksAt
-            }))
-    }));
+    const neutralSections = CURIOSITY_TIERS.map((tier, idx) => {
+        const isLastTier = idx === CURIOSITY_TIERS.length - 1;
+        return {
+            id: `part-${idx + 1}`,
+            partNumber: idx + 1,
+            accent: tier.accent,
+            accentSoft: tier.accentSoft,
+            accentBorder: tier.accentBorder,
+            questions: statuses
+                .filter(s => isLastTier ? s.num >= tier.min : (s.num >= tier.min && s.num <= tier.max))
+                .map(s => ({
+                    num: s.num,
+                    question: s.question,
+                    status: s.status,
+                    unlocked: s.unlocked,
+                    isRead: s.isRead,
+                    relocked: s.relocked,
+                    readAt: s.readAt,
+                    unlocksAt: s.unlocksAt,
+                    locksAt: s.locksAt
+                }))
+        };
+    });
 
+    const totalQuestions = allQuestions.length;
     const readCount = readMap.size;
-    const remainingCount = Math.max(0, 100 - readCount);
-    const percentComplete = Math.min(100, Math.round((readCount / 100) * 100));
+    const remainingCount = Math.max(0, totalQuestions - readCount);
+    const percentComplete = Math.min(100, Math.round((readCount / Math.max(1, totalQuestions)) * 100));
     const currentQuestionNum = highestUnlocked || firstEligibleUnread || 1;
     const upcomingReleaseAt = nextUnlockAt || getNextReleaseAt(now, timeZone);
 
@@ -370,6 +461,7 @@ function evaluateReleaseState(progressRecord, now = new Date(), customTimezone =
         windowOpen,
         releaseLabel: '11:00 PM',
         lockLabel: '6:30 AM',
+        totalQuestions,
         readCount,
         remainingCount,
         percentComplete,
@@ -407,6 +499,7 @@ function formatDisplayDateTime(dateInput, timeZone = getReleaseTimezone()) {
 
 module.exports = {
     CURIOSITY_TIERS,
+    sanitizeSafeHttpUrl,
     getReleaseTimezone,
     getTierForQuestion,
     getAllQuestionsFlat,
