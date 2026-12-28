@@ -70,7 +70,7 @@
                         </h1>
                         <% if (relocked) { %>
                             <p style="font-size:0.95rem; color:var(--gb-muted); max-width:520px; margin:0 auto 1.75rem; line-height:1.7;">
-                                This answer has already been read and was locked again at <strong style="color:var(--gb-gold);"><%= progressSummary.lockLabel %></strong>.
+                                This read answer is locked outside the nightly window and will reopen between <strong style="color:var(--gb-gold);"><%= progressSummary.releaseLabel %></strong> and <strong style="color:var(--gb-gold);"><%= progressSummary.lockLabel %></strong>.
                             </p>
                         <% } else { %>
                             <p style="font-size:0.95rem; color:var(--gb-muted); max-width:520px; margin:0 auto 1.5rem; line-height:1.7;">

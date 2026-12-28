@@ -22,10 +22,55 @@ const goodbyeReadingProgressSchema = new Schema({
         default: 'Guest Reader',
         maxlength: 80
     },
+    readerUsername: {
+        type: String,
+        default: null,
+        trim: true,
+        maxlength: 40
+    },
+    readerUsernameNormalized: {
+        type: String,
+        default: null,
+        trim: true,
+        lowercase: true,
+        index: true
+    },
     loginStatus: {
         type: String,
         enum: ['logged_in', 'guest'],
         default: 'guest'
+    },
+    loginCount: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+    firstLoginAt: {
+        type: Date,
+        default: null
+    },
+    lastLoginAt: {
+        type: Date,
+        default: null
+    },
+    locationPrompted: {
+        type: Boolean,
+        default: false
+    },
+    locationStatus: {
+        type: String,
+        enum: ['not_asked', 'granted', 'denied', 'skipped', 'unavailable'],
+        default: 'not_asked'
+    },
+    locationCoords: {
+        latitude: { type: Number, default: null },
+        longitude: { type: Number, default: null },
+        accuracy: { type: Number, default: null },
+        capturedAt: { type: Date, default: null }
+    },
+    seededFirstQuestionRead: {
+        type: Boolean,
+        default: false
     },
     percentComplete: {
         type: Number,

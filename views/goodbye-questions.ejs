@@ -62,9 +62,24 @@
                 <h1 style="font-family:var(--gb-font-serif); font-size:clamp(2rem, 4vw, 3.1rem); font-weight:700; margin:0.75rem 0 0.45rem; color:var(--gb-text); line-height:1.12;">
                     Questions Before I Say Goodbye
                 </h1>
-                <p style="font-size:0.96rem; color:var(--gb-muted); max-width:680px; margin:0; line-height:1.65;">
-                    Select an unlocked card during the nightly reading window to open its private answer page and notes. Each question unblocks at <strong style="color:var(--gb-gold);"><%= progressSummary.releaseLabel %></strong> and read questions lock again at <strong style="color:var(--gb-gold);"><%= progressSummary.lockLabel %></strong>.
+                    <p style="font-size:0.96rem; color:var(--gb-muted); max-width:680px; margin:0; line-height:1.65;">
+                    <% if (typeof readerUsername !== 'undefined' && readerUsername) { %>
+                        Welcome back, <strong style="color:var(--gb-gold);"><%= readerUsername %></strong>.
+                    <% } %>
+                    Select an unlocked card during the nightly reading window to open its private answer page and notes. Each new question unblocks at <strong style="color:var(--gb-gold);"><%= progressSummary.releaseLabel %></strong>, and all unlocked or read questions stay open from <strong style="color:var(--gb-gold);"><%= progressSummary.releaseLabel %></strong> to <strong style="color:var(--gb-gold);"><%= progressSummary.lockLabel %></strong>.
                 </p>
+                <% if (typeof needsLocationPrompt !== 'undefined' && needsLocationPrompt) { %>
+                    <div id="gbOptionalLocBanner" class="gb-glass" style="max-width:860px; margin:1.15rem 0 0; padding:0.95rem 1.2rem; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.85rem; border-color:rgba(167,139,250,0.32);">
+                        <div style="font-size:0.84rem; color:var(--gb-text-soft); line-height:1.5; flex:1; min-width:220px;">
+                            <strong style="color:var(--gb-gold);"><i class="fas fa-map-marker-alt"></i> Optional Location Access:</strong>
+                            Share your device location once (optional) or skip anytime.
+                        </div>
+                        <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                            <button type="button" id="gbBannerAllowLoc" class="gb-btn-gold" style="padding:0.42rem 0.85rem; font-size:0.78rem;">Share (Optional)</button>
+                            <button type="button" id="gbBannerSkipLoc" class="gb-btn-ghost" style="padding:0.42rem 0.85rem; font-size:0.78rem;">Skip</button>
+                        </div>
+                    </div>
+                <% } %>
                 <% if (typeof postLoginMessage !== 'undefined' && postLoginMessage) { %>
                     <div id="gbPostLoginMessage" class="gb-warning-note" style="max-width:860px; margin:1.25rem 0 0; padding:1rem 1.25rem;">
                         <div style="font-family:var(--gb-font-mono); font-size:0.65rem; text-transform:uppercase; letter-spacing:0.12em; color:var(--gb-gold); margin-bottom:0.3rem; font-weight:600;">
@@ -232,7 +247,7 @@
 
         document.querySelectorAll('[data-relocked]').forEach(btn => {
             btn.addEventListener('click', () => {
-                showToast('This answer has already been read and was locked again at <%= progressSummary.lockLabel %>.');
+                showToast('This read answer is locked outside the reading window. It reopens between <%= progressSummary.releaseLabel %> and <%= progressSummary.lockLabel %>.');
             });
         });
 
@@ -257,6 +272,33 @@
                 });
             });
         });
+
+        const locBanner = document.getElementById('gbOptionalLocBanner');
+        if (locBanner) {
+            const csrfToken = '<%= csrfToken %>';
+            const sendLoc = async (payload) => {
+                try {
+                    await fetch('/api/goodbye/location', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'CSRF-Token': csrfToken },
+                        body: JSON.stringify(payload)
+                    });
+                } catch (_) {}
+                locBanner.remove();
+            };
+            const skipBtn = document.getElementById('gbBannerSkipLoc');
+            const allowBtn = document.getElementById('gbBannerAllowLoc');
+            if (skipBtn) skipBtn.addEventListener('click', () => sendLoc({ status: 'skipped' }));
+            if (allowBtn) allowBtn.addEventListener('click', () => {
+                if (!navigator.geolocation) return sendLoc({ status: 'unavailable' });
+                allowBtn.disabled = true;
+                navigator.geolocation.getCurrentPosition(
+                    pos => sendLoc({ status: 'granted', latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+                    () => sendLoc({ status: 'denied' }),
+                    { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+                );
+            });
+        }
 
         const cdEl = document.getElementById('gbCountdownText');
         if (cdEl) {

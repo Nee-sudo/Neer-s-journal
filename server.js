@@ -205,6 +205,52 @@ const seedData = async () => {
         // 9. Seed Demonstration Sanctuary Content & Sample Demo Purchase History
         await seedDemoSanctuaryData(neer);
 
+        // 10. One-time idempotent backfill: mark Question 1 as already read (dated 48h ago so Q1 is
+        // locked as read and Q2 is unlocked immediately in the current window) for all existing
+        // DOB-verified visitors in MongoDB.
+        try {
+            const GoodbyeReadingProgress = require('./models/goodbyeReadingProgress');
+            const existingReaders = await GoodbyeReadingProgress.find({ dobVerified: true });
+            const { getAllQuestionsFlat, getDefaultReadQ1Timestamp } = require('./services/goodbyeReleaseService');
+            const GoodbyeAnalyticsConfig = require('./models/goodbyeAnalyticsConfig');
+            const gbCfg = await GoodbyeAnalyticsConfig.findOne({ key: 'default' });
+            const totalQ = Math.max(1, getAllQuestionsFlat(gbCfg && gbCfg.customQuestions).length);
+            const pastQ1ReadAt = getDefaultReadQ1Timestamp(new Date());
+            for (const doc of existingReaders || []) {
+                const reads = Array.isArray(doc.questionsRead) ? doc.questionsRead : [];
+                const q1Entry = reads.find(r => Number(r && r.num) === 1);
+                const hasQ2 = reads.some(r => Number(r && r.num) === 2);
+                const q1TooRecent = q1Entry && q1Entry.readAt && (Date.now() - new Date(q1Entry.readAt).getTime() < 24 * 60 * 60 * 1000);
+                if (!q1Entry) {
+                    const nextReads = [
+                        { num: 1, readAt: pastQ1ReadAt },
+                        ...reads.map(r => ({ num: Number(r.num), readAt: r.readAt || pastQ1ReadAt }))
+                    ].sort((a, b) => a.num - b.num);
+                    const pct = Math.min(100, Math.round((nextReads.length / totalQ) * 100));
+                    await GoodbyeReadingProgress.findByIdAndUpdate(doc._id, {
+                        $set: {
+                            questionsRead: nextReads,
+                            percentComplete: Math.max(Number(doc.percentComplete) || 0, pct),
+                            seededFirstQuestionRead: true
+                        },
+                        $addToSet: { sectionsRead: 'chapter-1' }
+                    });
+                } else if (q1TooRecent && !hasQ2 && doc.seededFirstQuestionRead) {
+                    // Backfill Q1 readAt to 48h ago if previously seeded with today's timestamp so Q2 unlocks immediately
+                    const nextReads = reads.map(r => Number(r.num) === 1 ? { num: 1, readAt: pastQ1ReadAt } : { num: Number(r.num), readAt: r.readAt });
+                    await GoodbyeReadingProgress.findByIdAndUpdate(doc._id, {
+                        $set: { questionsRead: nextReads }
+                    });
+                } else if (!doc.seededFirstQuestionRead) {
+                    await GoodbyeReadingProgress.findByIdAndUpdate(doc._id, {
+                        $set: { seededFirstQuestionRead: true }
+                    });
+                }
+            }
+        } catch (gbErr) {
+            console.error('[Seeder] Goodbye Q1 read backfill skipped:', gbErr.message);
+        }
+
         console.log('[Seeder] Database seeding and migration completed.');
     } catch (err) {
         console.error('[Seeder] Seeding error:', err);

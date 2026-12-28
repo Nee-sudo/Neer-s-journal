@@ -133,9 +133,14 @@ async function recordGoodbyeVisit(req, {
         const isAccountLoggedIn = Boolean(req && req.isAuthenticated && req.isAuthenticated() && req.user);
         const isLoggedIn = isAccountLoggedIn || Boolean(dobVerifiedLogin);
         const userId = isAccountLoggedIn && req.user._id ? req.user._id : null;
-        const username = isAccountLoggedIn
-            ? String(req.user.username || req.user.displayName || 'User').slice(0, 80)
-            : (dobVerifiedLogin ? 'DOB Verified' : null);
+        const readerUsername = (req && req.session && req.session.goodbyeReaderUsername)
+            ? String(req.session.goodbyeReaderUsername).slice(0, 80)
+            : null;
+        const username = readerUsername
+            ? readerUsername
+            : (isAccountLoggedIn
+                ? String(req.user.username || req.user.displayName || 'User').slice(0, 80)
+                : (dobVerifiedLogin ? 'DOB Verified' : null));
         const sessionId = (req && (req.sessionID || (req.session && req.session.id))) || '';
 
         const now = new Date();
@@ -1299,10 +1304,34 @@ async function buildCombinedVisitorView({ limit = 100 } = {}) {
     for (const p of progressList || []) {
         const b = ensureBucket(p.visitorKey);
         if (p.loginStatus === 'logged_in') b.loginStatus = 'logged_in';
+        if (p.readerUsername) b.username = p.readerUsername;
+        const reads = Array.isArray(p.questionsRead)
+            ? p.questionsRead
+                .map(r => ({ num: Number(r && r.num), readAt: r && r.readAt ? r.readAt : null }))
+                .filter(r => Number.isInteger(r.num) && r.num >= 1)
+                .sort((a, b) => a.num - b.num)
+            : [];
         if (!b.readingProgress || new Date(p.updatedAt) > new Date(b.readingProgress.updatedAt)) {
             b.readingProgress = {
                 _id: p._id,
-                readerLabel: p.readerLabel,
+                readerLabel: p.readerUsername || p.readerLabel,
+                readerUsername: p.readerUsername || null,
+                loginCount: Number(p.loginCount) || 0,
+                firstLoginAt: p.firstLoginAt || null,
+                lastLoginAt: p.lastLoginAt || null,
+                dobVerified: Boolean(p.dobVerified),
+                locationPrompted: Boolean(p.locationPrompted),
+                locationStatus: p.locationStatus || 'not_asked',
+                locationCoords: (p.locationCoords && typeof p.locationCoords.latitude === 'number' && typeof p.locationCoords.longitude === 'number')
+                    ? {
+                        latitude: p.locationCoords.latitude,
+                        longitude: p.locationCoords.longitude,
+                        accuracy: typeof p.locationCoords.accuracy === 'number' ? p.locationCoords.accuracy : null,
+                        capturedAt: p.locationCoords.capturedAt || null
+                    }
+                    : null,
+                questionsRead: reads,
+                questionsReadCount: reads.length,
                 percentComplete: p.percentComplete,
                 sectionsRead: Array.isArray(p.sectionsRead) ? p.sectionsRead : [],
                 lastSection: p.lastSection,

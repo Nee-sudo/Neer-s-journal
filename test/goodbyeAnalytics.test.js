@@ -35,11 +35,11 @@ async function getCsrf(agent) {
     return res.body.csrfToken;
 }
 
-async function verifyDob(agent, dob = '2000-01-15') {
+async function verifyDob(agent, dob = '2000-01-15', username = 'TestReader') {
     const csrf = await getCsrf(agent);
     return agent.post('/api/goodbye/verify')
         .set('CSRF-Token', csrf)
-        .send({ dob });
+        .send({ dob, username });
 }
 
 async function loginAsAdmin(agent) {
@@ -223,8 +223,8 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
             // 5. Next night 11:00 PM IST -> Q1 stays RE-LOCKED; Q2 UNLOCKED!
             const sNextNight = evaluateReleaseState(progQ1, new Date('2026-12-26T17:30:00Z'), 'Asia/Kolkata');
             expect(sNextNight.windowOpen).toBe(true);
-            expect(sNextNight.statuses[0].unlocked).toBe(false);
-            expect(sNextNight.statuses[0].relocked).toBe(true);
+            expect(sNextNight.statuses[0].unlocked).toBe(true);
+            expect(sNextNight.statuses[0].relocked).toBe(false);
             expect(sNextNight.statuses[1].unlocked).toBe(true);
 
             // 6. Q2 read after midnight (02:00 IST on Dec 27) -> locks at 06:30 IST same morning, Q3 unlocks at 23:00 IST Dec 27
@@ -238,7 +238,8 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
             expect(sQ2Morning.statuses[1].relocked).toBe(true);
             expect(sQ2Morning.statuses[2].unlocked).toBe(false);
             const sQ3Open = evaluateReleaseState(progQ2, new Date('2026-12-27T17:30:00Z'), 'Asia/Kolkata');
-            expect(sQ3Open.statuses[1].relocked).toBe(true);
+            expect(sQ3Open.statuses[1].unlocked).toBe(true);
+            expect(sQ3Open.statuses[1].relocked).toBe(false);
             expect(sQ3Open.statuses[2].unlocked).toBe(true);
         });
     });
@@ -317,14 +318,16 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
                     .set('X-Forwarded-For', '103.21.244.88')
                     .set('x-vercel-ip-country', 'IN')
                     .set('x-vercel-ip-city', 'Bengaluru')
-                    .send({ dob: '2000-01-15', clientPublicIp: '198.51.100.250' });
+                    .send({ username: 'VisitorOne', dob: '2000-01-15', clientPublicIp: '198.51.100.250' });
                 expect(goodRes.status).toBe(200);
                 expect(goodRes.body.verified).toBe(true);
+                expect(goodRes.body.readerUsername).toBe('VisitorOne');
+                expect(goodRes.body.needsLocationPrompt).toBe(true);
                 expect(goodRes.body.redirectUrl).toBe('/goodbye/questions');
 
                 const loginVisits = await GoodbyeVisit.find({ loginStatus: 'logged_in' });
                 expect(loginVisits.length).toBe(1);
-                expect(loginVisits[0].username).toBe('DOB Verified');
+                expect(loginVisits[0].username).toBe('VisitorOne');
                 expect(loginVisits[0].pagesVisited).toContain('/goodbye/login-success');
                 expect(loginVisits[0].truncatedIp).toBe('103.21.244.0/24');
                 expect(JSON.stringify(loginVisits[0])).not.toContain('103.21.244.88');
@@ -364,35 +367,43 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
                     expect(q.tier).toBeUndefined();
                 }
 
-                // Reading Q1 works during 11:00 PM – 6:30 AM window
-                const q1 = await agent.get('/goodbye/question/1').expect(200);
-                expect(q1.text).toContain('Your presence, your conversations');
-                expect(q1.text).toContain('A Personal Request Before You Read');
-                expect(q1.text).toContain('Reflection Notes');
-                expect(q1.text).not.toContain('Weak Curiosity');
-                expect(q1.text).not.toMatch(/\/\s*100\b/);
-                expect(q1.text).not.toContain('Question 01');
+                // Q1 is already marked as read by default, and read questions stay unlocked during 11:00 PM – 6:30 AM
+                const q1DefaultRead = await agent.get('/goodbye/question/1').expect(200);
+                expect(q1DefaultRead.text).toContain('Your presence, your conversations');
 
-                // 7. Skipping straight to Q2 or Q50 is strictly denied (403, ZERO answer text leaked)
-                const q2 = await agent.get('/goodbye/question/2').expect(403);
-                expect(q2.text).toContain('This answer is not yet available');
-                expect(q2.text).not.toContain('make me forget everything happening around me');
+                // Reading Q2 also works immediately during the 11:00 PM – 6:30 AM window
+                const q2 = await agent.get('/goodbye/question/2').expect(200);
+                expect(q2.text).toContain('make me forget everything happening around me');
+                expect(q2.text).toContain('A Personal Request Before You Read');
+                expect(q2.text).toContain('Reflection Notes');
+                expect(q2.text).not.toContain('Weak Curiosity');
+                expect(q2.text).not.toMatch(/\/\s*100\b/);
+                expect(q2.text).not.toContain('Question 02');
+
+                // 7. Skipping straight to Q3 or Q50 is strictly denied (403, ZERO answer text leaked)
+                const q3 = await agent.get('/goodbye/question/3').expect(403);
+                expect(q3.text).toContain('This answer is not yet available');
+                expect(q3.text).not.toContain('forget how much we laughed');
 
                 const q50 = await agent.get('/goodbye/question/50').expect(403);
                 expect(q50.text).toContain('This answer is not yet available');
                 expect(q50.text).not.toContain('someone I no longer speak to');
 
-                // Advance clock past 6:30 AM IST -> read Q1 is LOCKED again (403, ZERO answer text leaked)
+                // Advance clock past 6:30 AM IST -> ALL read questions (Q1 & Q2) lock outside the 11:00 PM – 6:30 AM window (403, ZERO answer text leaked)
                 jest.setSystemTime(new Date('2026-12-26T01:30:00.000Z')); // 07:00 AM IST
-                const q1Relocked = await agent.get('/goodbye/question/1').expect(403);
-                expect(q1Relocked.text).toContain('locked again at');
-                expect(q1Relocked.text).not.toContain('Your presence, your conversations');
+                const q1DayLocked = await agent.get('/goodbye/question/1').expect(403);
+                expect(q1DayLocked.text).toContain('reopen between');
+                expect(q1DayLocked.text).not.toContain('Your presence, your conversations');
+                const q2Relocked = await agent.get('/goodbye/question/2').expect(403);
+                expect(q2Relocked.text).toContain('reopen between');
+                expect(q2Relocked.text).not.toContain('make me forget everything happening around me');
 
-                // Advance clock to next night 01:00 AM IST -> Q1 stays RE-LOCKED, Q2 UNLOCKS!
+                // Advance clock to next night 01:00 AM IST -> read questions (Q1 & Q2) REOPEN, and Q3 UNLOCKS!
                 jest.setSystemTime(new Date('2026-12-26T19:30:00.000Z')); // 2026-12-27 01:00 AM IST
-                await agent.get('/goodbye/question/1').expect(403);
-                const q2Unlocked = await agent.get('/goodbye/question/2').expect(200);
-                expect(q2Unlocked.text).toContain('make me forget everything happening around me');
+                await agent.get('/goodbye/question/1').expect(200);
+                await agent.get('/goodbye/question/2').expect(200);
+                const q3Unlocked = await agent.get('/goodbye/question/3').expect(200);
+                expect(q3Unlocked.text).toContain('forget how much we laughed');
 
                 // 8. Logout locks question library & API again
                 const csrf = await getCsrf(agent);
@@ -430,7 +441,7 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
                 .set('cf-ipcountry', 'JP')
                 .set('cf-ipcity', 'Tokyo')
                 .set('cf-timezone', 'Asia/Tokyo')
-                .send({ dob: '2000-01-15' });
+                .send({ username: 'TokyoVisitor', dob: '2000-01-15' });
             expect(vOk.status).toBe(200);
             const csrf = await getCsrf(visitorAgent);
 
@@ -460,6 +471,101 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
             expect(matched).toBeDefined();
             expect(matched.commentsCount).toBe(1);
             expect(matched.readingProgress.percentComplete).toBe(25);
+        });
+        it('requires username on DOB login, asks optional location once, persists progress across sessions per username, and lets admin mark Q1 read', async () => {
+            jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] });
+            try {
+                // 11:30 PM IST on June 15 (reading window open)
+                jest.setSystemTime(new Date('2026-06-15T18:00:00.000Z'));
+
+                const alice1 = request.agent(app);
+                // Missing username rejected
+                const noUser = await verifyDob(alice1, '2000-01-15', '');
+                expect(noUser.status).toBe(400);
+
+                // First login for Alice asks for optional location
+                const aLogin1 = await verifyDob(alice1, '2000-01-15', 'Alice');
+                expect(aLogin1.status).toBe(200);
+                expect(aLogin1.body.isReturningReader).toBe(false);
+                expect(aLogin1.body.needsLocationPrompt).toBe(true);
+
+                // Alice saves optional location once
+                const aCsrf = await getCsrf(alice1);
+                const locRes = await alice1.post('/api/goodbye/location')
+                    .set('CSRF-Token', aCsrf)
+                    .send({ status: 'granted', latitude: 41.2995, longitude: 69.2401, accuracy: 25 })
+                    .expect(200);
+                expect(locRes.body.status).toBe('granted');
+
+                // Alice starts with Q1 already marked read (re-readable during 11 PM – 6:30 AM) and Q2 unlocked right away
+                await alice1.get('/goodbye/question/1').expect(200);
+                await alice1.get('/goodbye/question/2').expect(200);
+
+                // Bob logs in with the SAME DOB but different username -> separate progress starting at Q2 (Q1 already read by default)
+                const bob = request.agent(app);
+                const bLogin = await verifyDob(bob, '2000-01-15', 'Bob');
+                expect(bLogin.status).toBe(200);
+                expect(bLogin.body.needsLocationPrompt).toBe(true);
+                expect(bLogin.body.questionsReadCount).toBe(1);
+                // Bob skips optional location
+                const bCsrf = await getCsrf(bob);
+                await bob.post('/api/goodbye/location')
+                    .set('CSRF-Token', bCsrf)
+                    .send({ status: 'skipped' })
+                    .expect(200);
+                // Bob starts independently at Q2 (Q3 still locked for Bob)
+                await bob.get('/goodbye/question/2').expect(200);
+                await bob.get('/goodbye/question/3').expect(403);
+
+                // Next night (11:30 PM IST on June 16) in a brand-new browser session (cookies cleared / >24h later):
+                // Alice enters her username ("alice" case-insensitive) + DOB -> resumes right where she left off (Q1 & Q2 re-readable during window, Q3 unlocked, no repeat location prompt!)
+                jest.setSystemTime(new Date('2026-06-16T18:00:00.000Z'));
+                const alice2 = request.agent(app);
+                const aLogin2 = await verifyDob(alice2, '2000-01-15', 'alice');
+                expect(aLogin2.status).toBe(200);
+                expect(aLogin2.body.isReturningReader).toBe(true);
+                expect(aLogin2.body.needsLocationPrompt).toBe(false);
+                expect(aLogin2.body.questionsReadCount).toBe(2);
+                await alice2.get('/goodbye/question/1').expect(200);
+                await alice2.get('/goodbye/question/2').expect(200);
+                await alice2.get('/goodbye/question/3').expect(200);
+
+                // New reader Charlie starts with Q1 already read by default; Admin can mark Q2 read or unmark Q1
+                const charlie = request.agent(app);
+                await verifyDob(charlie, '2000-01-15', 'Charlie');
+
+                const adminAgent = request.agent(app);
+                await loginAsAdmin(adminAgent);
+                const adminCsrf = await getCsrf(adminAgent);
+
+                const combinedRes = await adminAgent.get('/api/goodbye/admin/combined').expect(200);
+                const aliceAdmin = combinedRes.body.records.find(r => r.username === 'Alice');
+                const bobAdmin = combinedRes.body.records.find(r => r.username === 'Bob');
+                const charlieAdmin = combinedRes.body.records.find(r => r.username === 'Charlie');
+                expect(aliceAdmin).toBeDefined();
+                expect(aliceAdmin.readingProgress.loginCount).toBe(2);
+                expect(aliceAdmin.readingProgress.locationStatus).toBe('granted');
+                expect(aliceAdmin.readingProgress.locationCoords.latitude).toBeCloseTo(41.2995, 3);
+                expect(aliceAdmin.readingProgress.questionsRead.map(r => r.num)).toEqual([1, 2, 3]);
+                expect(bobAdmin.readingProgress.locationStatus).toBe('skipped');
+                expect(charlieAdmin.readingProgress.questionsRead.map(r => r.num)).toEqual([1]);
+
+                // Admin marks Q2 read for Charlie
+                const markRes = await adminAgent.post(`/api/goodbye/admin/reading-progress/${charlieAdmin.readingProgress._id}/questions`)
+                    .set('CSRF-Token', adminCsrf)
+                    .send({ num: 2, action: 'mark_read' })
+                    .expect(200);
+                expect(markRes.body.record.questionsRead.map(r => r.num)).toEqual([1, 2]);
+
+                // Admin unmarks Q1 for Charlie works too
+                const unmarkRes = await adminAgent.post(`/api/goodbye/admin/reading-progress/${charlieAdmin.readingProgress._id}/questions`)
+                    .set('CSRF-Token', adminCsrf)
+                    .send({ num: 1, action: 'mark_unread' })
+                    .expect(200);
+                expect(unmarkRes.body.record.questionsRead.map(r => r.num)).toEqual([2]);
+            } finally {
+                jest.useRealTimers();
+            }
         });
     });
 
@@ -578,35 +684,35 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
             expect(exported.questions.length).toBe(100);
             expect(exported.messages.postLoginMessage).toBe('Please answer all questions same to me.');
 
-            // 3. Import updated Q1 + message
+            // 3. Import updated Q2 + message (visitors start at Q2 since Q1 is marked read by default)
             await adminAgent.post('/api/goodbye/admin/content/import')
                 .set('CSRF-Token', adminCsrf)
                 .send({
                     questions: [
                         {
-                            num: 1,
-                            question: 'Updated imported question one?',
+                            num: 2,
+                            question: 'Updated imported question two?',
                             answer: ['Updated imported answer paragraph one.', 'Second paragraph.']
                         }
                     ]
                 })
                 .expect(200);
 
-            // Verify DOB login sees postLoginMessage, imported Q1, imported answer, and custom readerNoteMessage
+            // Verify DOB login sees postLoginMessage, imported Q2, imported answer, and custom readerNoteMessage
             const visitor = request.agent(app);
             const vRes = await verifyDob(visitor, '2000-01-15');
             expect(vRes.status).toBe(200);
 
             const lib = await visitor.get('/goodbye/questions').expect(200);
             expect(lib.text).toContain('Please answer all questions same to me.');
-            expect(lib.text).toContain('Updated imported question one?');
+            expect(lib.text).toContain('Updated imported question two?');
 
-            const q1 = await visitor.get('/goodbye/question/1').expect(200);
-            expect(q1.text).toContain('Custom reader request before every answer.');
-            expect(q1.text).toContain('Updated imported answer paragraph one.');
+            const q2 = await visitor.get('/goodbye/question/2').expect(200);
+            expect(q2.text).toContain('Custom reader request before every answer.');
+            expect(q2.text).toContain('Updated imported answer paragraph one.');
 
             // 4. Single question edit
-            await adminAgent.put('/api/goodbye/admin/content/questions/1')
+            await adminAgent.put('/api/goodbye/admin/content/questions/2')
                 .set('CSRF-Token', adminCsrf)
                 .send({
                     question: 'Edited directly in admin?',
@@ -614,19 +720,19 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
                 })
                 .expect(200);
 
-            const q1Edited = await visitor.get('/goodbye/question/1').expect(200);
-            expect(q1Edited.text).toContain('Edited directly in admin?');
-            expect(q1Edited.text).toContain('Edited paragraph B.');
+            const q2Edited = await visitor.get('/goodbye/question/2').expect(200);
+            expect(q2Edited.text).toContain('Edited directly in admin?');
+            expect(q2Edited.text).toContain('Edited paragraph B.');
 
-            // 5. Reset restores original verbatim default Q1
+            // 5. Reset restores original verbatim default Q2
             await adminAgent.post('/api/goodbye/admin/content/reset')
                 .set('CSRF-Token', adminCsrf)
                 .send({ resetMessages: false })
                 .expect(200);
 
-            const q1Reset = await visitor.get('/goodbye/question/1').expect(200);
-            expect(q1Reset.text).toContain('What did I really like about you?');
-            expect(q1Reset.text).toContain('Your presence, your conversations');
+            const q2Reset = await visitor.get('/goodbye/question/2').expect(200);
+            expect(q2Reset.text).toContain('What was my favourite thing about you?');
+            expect(q2Reset.text).toContain('make me forget everything happening around me');
             } finally {
                 jest.useRealTimers();
             }

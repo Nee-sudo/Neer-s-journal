@@ -22,7 +22,14 @@ const {
 } = require('../services/goodbyeDpService');
 const { PERMISSIONS, ROLES, ALL_PERMISSIONS } = require('../config/permissions');
 const { authorize, logAuditAction } = require('../middleware/auth');
-const { computeVisitorKey, normalizeCountryCode, getIpinfoToken, countryCodeToFlag } = require('../services/geoService');
+const {
+    computeVisitorKey,
+    normalizeReaderUsername,
+    computeGoodbyeReaderKey,
+    normalizeCountryCode,
+    getIpinfoToken,
+    countryCodeToFlag
+} = require('../services/geoService');
 const {
     getAnalyticsConfig,
     purgeExpiredVisits,
@@ -45,6 +52,7 @@ const {
 } = require('../services/goodbyeEvidenceService');
 const {
     CURIOSITY_TIERS,
+    getDefaultReadQ1Timestamp,
     sanitizeSafeHttpUrl,
     getAllQuestionsFlat,
     getQuestionByNum,
@@ -1083,22 +1091,121 @@ function createGoodbyeRouter() {
         try {
             const records = await GoodbyeReadingProgress.find({}).sort({ updatedAt: -1 }).limit(200);
             return res.json({
-                records: (records || []).map(r => ({
-                    _id: r._id,
-                    visitorKey: r.visitorKey,
-                    readerLabel: r.readerLabel,
-                    loginStatus: r.loginStatus,
-                    percentComplete: r.percentComplete,
-                    sectionsRead: Array.isArray(r.sectionsRead) ? r.sectionsRead : [],
-                    questionsReadCount: Array.isArray(r.questionsRead) ? r.questionsRead.length : 0,
-                    lastSection: r.lastSection,
-                    completedAt: r.completedAt || null,
-                    updatedAt: r.updatedAt
-                }))
+                records: (records || []).map(r => {
+                    const reads = Array.isArray(r.questionsRead)
+                        ? r.questionsRead
+                            .map(item => ({ num: Number(item && item.num), readAt: item && item.readAt ? item.readAt : null }))
+                            .filter(item => Number.isInteger(item.num) && item.num >= 1)
+                            .sort((a, b) => a.num - b.num)
+                        : [];
+                    return {
+                        _id: r._id,
+                        visitorKey: r.visitorKey,
+                        readerLabel: r.readerUsername || r.readerLabel,
+                        readerUsername: r.readerUsername || null,
+                        loginStatus: r.loginStatus,
+                        loginCount: Number(r.loginCount) || 0,
+                        firstLoginAt: r.firstLoginAt || null,
+                        lastLoginAt: r.lastLoginAt || null,
+                        dobVerified: Boolean(r.dobVerified),
+                        locationPrompted: Boolean(r.locationPrompted),
+                        locationStatus: r.locationStatus || 'not_asked',
+                        locationCoords: (r.locationCoords && typeof r.locationCoords.latitude === 'number' && typeof r.locationCoords.longitude === 'number')
+                            ? {
+                                latitude: r.locationCoords.latitude,
+                                longitude: r.locationCoords.longitude,
+                                accuracy: typeof r.locationCoords.accuracy === 'number' ? r.locationCoords.accuracy : null,
+                                capturedAt: r.locationCoords.capturedAt || null
+                            }
+                            : null,
+                        percentComplete: r.percentComplete,
+                        sectionsRead: Array.isArray(r.sectionsRead) ? r.sectionsRead : [],
+                        questionsRead: reads,
+                        questionsReadCount: reads.length,
+                        lastSection: r.lastSection,
+                        completedAt: r.completedAt || null,
+                        updatedAt: r.updatedAt
+                    };
+                })
             });
         } catch (err) {
             console.error('[GoodbyeAdmin] Error fetching reading progress:', err);
             return res.status(500).json({ error: 'Failed to load reading progress.' });
+        }
+    });
+
+    router.post('/api/goodbye/admin/reading-progress/:id/questions', authorize(PERMISSIONS.ANALYTICS_VIEW), async (req, res) => {
+        try {
+            const { id } = req.params;
+            if (!mongoose.Types.ObjectId.isValid(id)) {
+                return res.status(400).json({ error: 'Invalid progress record ID.' });
+            }
+            const num = Number(req.body && req.body.num);
+            if (!Number.isInteger(num) || num < 1) {
+                return res.status(400).json({ error: 'Question number must be a positive integer.' });
+            }
+            const action = String((req.body && req.body.action) || 'mark_read').toLowerCase();
+            if (action !== 'mark_read' && action !== 'mark_unread') {
+                return res.status(400).json({ error: 'Action must be mark_read or mark_unread.' });
+            }
+
+            const existing = await GoodbyeReadingProgress.findById(id);
+            if (!existing) {
+                return res.status(404).json({ error: 'Reading progress record not found.' });
+            }
+
+            const cfg = await getAnalyticsConfig();
+            const totalQuestions = Math.max(1, getAllQuestionsFlat(cfg && cfg.customQuestions).length);
+            const currentReads = Array.isArray(existing.questionsRead)
+                ? existing.questionsRead
+                    .map(r => ({ num: Number(r && r.num), readAt: r && r.readAt ? new Date(r.readAt) : new Date() }))
+                    .filter(r => Number.isInteger(r.num) && r.num >= 1)
+                : [];
+
+            let nextReads;
+            if (action === 'mark_read') {
+                const rawReadAt = req.body && req.body.readAt ? new Date(req.body.readAt) : new Date();
+                const readAt = Number.isNaN(rawReadAt.getTime()) ? new Date() : rawReadAt;
+                const filtered = currentReads.filter(r => r.num !== num);
+                nextReads = [...filtered, { num, readAt }].sort((a, b) => a.num - b.num);
+            } else {
+                nextReads = currentReads.filter(r => r.num !== num).sort((a, b) => a.num - b.num);
+            }
+
+            const percentComplete = Math.min(100, Math.round((nextReads.length / totalQuestions) * 100));
+            const updated = await GoodbyeReadingProgress.findByIdAndUpdate(
+                id,
+                {
+                    $set: {
+                        questionsRead: nextReads,
+                        percentComplete,
+                        completedAt: percentComplete >= 100 ? (existing.completedAt || new Date()) : null,
+                        updatedAt: new Date()
+                    }
+                },
+                { new: true }
+            );
+
+            await logAuditAction(req, action === 'mark_read' ? 'MARK_GOODBYE_QUESTION_READ' : 'MARK_GOODBYE_QUESTION_UNREAD', `GoodbyeReadingProgress:${id}`, null, {
+                num,
+                percentComplete,
+                readerUsername: existing.readerUsername || existing.readerLabel || null
+            }, 'SUCCESS');
+
+            return res.json({
+                success: action === 'mark_read'
+                    ? `Question ${num} marked as read.`
+                    : `Question ${num} marked as unread.`,
+                record: {
+                    _id: updated._id,
+                    percentComplete: updated.percentComplete,
+                    questionsRead: nextReads,
+                    questionsReadCount: nextReads.length
+                }
+            });
+        } catch (err) {
+            console.error('[GoodbyeAdmin] Error updating reader question progress:', err);
+            return res.status(500).json({ error: 'Failed to update reading progress.' });
         }
     });
 
@@ -1434,9 +1541,15 @@ function createGoodbyeRouter() {
         }
     });
 
-    // Backend DOB Verification (creates authenticated session for /goodbye/questions)
+    // Backend DOB + Username Verification (creates persistent reader record keyed by username)
     router.post('/api/goodbye/verify', goodbyeVerifyLimiter, async (req, res) => {
         try {
+            const { display: rawDisplay, normalized: normalizedUsername } = normalizeReaderUsername(req.body && req.body.username);
+            const cleanUsername = sanitizePlainText(rawDisplay, 40);
+            if (!cleanUsername || cleanUsername.length < 2) {
+                return res.status(400).json({ error: 'Please enter a username (at least 2 characters).' });
+            }
+
             const rawDob = String((req.body && req.body.dob) || '').trim();
             if (!rawDob || !/^\d{4}-\d{2}-\d{2}$/.test(rawDob)) {
                 return res.status(400).json({ error: 'Please select a valid date of birth.' });
@@ -1457,26 +1570,53 @@ function createGoodbyeRouter() {
                 return res.status(403).json({ error: 'Incorrect date of birth. Access was not granted.' });
             }
 
+            const readerKey = computeGoodbyeReaderKey(normalizedUsername);
             if (req.session) {
                 req.session.goodbyeVisited = true;
                 req.session.goodbyeVerified = true;
                 req.session.goodbyeVerifiedAt = new Date().toISOString();
+                req.session.goodbyeReaderUsername = cleanUsername;
+                req.session.goodbyeReaderKey = readerKey;
             }
 
-            const visitorKey = computeVisitorKey(req);
+            const now = new Date();
             const isLoggedIn = Boolean(req.isAuthenticated && req.isAuthenticated() && req.user);
-            await GoodbyeReadingProgress.findOneAndUpdate(
-                { visitorKey },
+            const existingProgress = await GoodbyeReadingProgress.findOne({ visitorKey: readerKey });
+            const isReturningReader = Boolean(existingProgress);
+            const effectiveUsername = (existingProgress && existingProgress.readerUsername)
+                ? existingProgress.readerUsername
+                : cleanUsername;
+            if (req.session) {
+                req.session.goodbyeReaderUsername = effectiveUsername;
+            }
+            const totalQuestions = Math.max(1, getAllQuestionsFlat(cfg && cfg.customQuestions).length);
+            const defaultQ1Percent = Math.min(100, Math.round((1 / totalQuestions) * 100));
+            const defaultQ1ReadAt = getDefaultReadQ1Timestamp(now);
+            const nextLoginCount = (existingProgress ? (Number(existingProgress.loginCount) || 0) : 0) + 1;
+
+            const progressDoc = await GoodbyeReadingProgress.findOneAndUpdate(
+                { visitorKey: readerKey },
                 {
-                    $set: { dobVerified: true, updatedAt: new Date() },
+                    $set: {
+                        dobVerified: true,
+                        readerUsername: effectiveUsername,
+                        readerUsernameNormalized: normalizedUsername,
+                        readerLabel: effectiveUsername,
+                        loginCount: nextLoginCount,
+                        lastLoginAt: now,
+                        updatedAt: now
+                    },
                     $setOnInsert: {
-                        visitorKey,
+                        visitorKey: readerKey,
                         loginStatus: isLoggedIn ? 'logged_in' : 'guest',
                         userId: isLoggedIn && req.user._id ? req.user._id : null,
-                        readerLabel: isLoggedIn ? sanitizePlainText(req.user.displayName || req.user.username, 80) : 'Guest Reader',
-                        percentComplete: 0,
-                        sectionsRead: [],
-                        questionsRead: []
+                        firstLoginAt: now,
+                        percentComplete: defaultQ1Percent,
+                        sectionsRead: ['chapter-1'],
+                        questionsRead: [{ num: 1, readAt: defaultQ1ReadAt }],
+                        seededFirstQuestionRead: true,
+                        locationPrompted: false,
+                        locationStatus: 'not_asked'
                     }
                 },
                 { new: true, upsert: true }
@@ -1494,9 +1634,20 @@ function createGoodbyeRouter() {
                 console.error('[Goodbye] Error tracking verified DOB login:', trackErr.message);
             });
 
+            const needsLocationPrompt = !Boolean(progressDoc && progressDoc.locationPrompted);
+            const questionsReadCount = progressDoc && Array.isArray(progressDoc.questionsRead)
+                ? progressDoc.questionsRead.length
+                : 0;
+
             const finish = () => res.json({
-                success: 'Verification successful. Opening your questions...',
+                success: isReturningReader
+                    ? `Welcome back, ${cleanUsername}. Resuming your reading progress...`
+                    : `Welcome, ${cleanUsername}. Verification successful.`,
                 verified: true,
+                readerUsername: cleanUsername,
+                isReturningReader,
+                questionsReadCount,
+                needsLocationPrompt,
                 redirectUrl: '/goodbye/questions'
             });
 
@@ -1510,11 +1661,72 @@ function createGoodbyeRouter() {
         }
     });
 
-    // Clear DOB session (logout from /goodbye experience)
+    // Save optional first-time browser location consent for the verified reader
+    router.post('/api/goodbye/location', requireGoodbyeVerified, goodbyeProgressLimiter, async (req, res) => {
+        try {
+            const visitorKey = computeVisitorKey(req);
+            const allowedStatuses = ['granted', 'denied', 'skipped', 'unavailable'];
+            const status = String((req.body && req.body.status) || '').toLowerCase();
+            if (!allowedStatuses.includes(status)) {
+                return res.status(400).json({ error: 'Invalid location status.' });
+            }
+
+            const now = new Date();
+            const updateSet = {
+                locationPrompted: true,
+                locationStatus: status,
+                updatedAt: now
+            };
+
+            if (status === 'granted') {
+                const lat = Number(req.body && req.body.latitude);
+                const lng = Number(req.body && req.body.longitude);
+                const rawAcc = req.body && req.body.accuracy !== undefined ? Number(req.body.accuracy) : null;
+                if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+                    return res.status(400).json({ error: 'Invalid coordinates provided.' });
+                }
+                const accuracy = (rawAcc !== null && Number.isFinite(rawAcc) && rawAcc >= 0)
+                    ? Math.round(rawAcc)
+                    : null;
+                updateSet.locationCoords = {
+                    latitude: Math.round(lat * 1e6) / 1e6,
+                    longitude: Math.round(lng * 1e6) / 1e6,
+                    accuracy,
+                    capturedAt: now
+                };
+            }
+
+            await GoodbyeReadingProgress.findOneAndUpdate(
+                { visitorKey },
+                {
+                    $set: updateSet,
+                    $setOnInsert: {
+                        visitorKey,
+                        readerUsername: (req.session && req.session.goodbyeReaderUsername) || null,
+                        readerLabel: (req.session && req.session.goodbyeReaderUsername) || 'Guest Reader',
+                        loginStatus: (req.isAuthenticated && req.isAuthenticated() && req.user) ? 'logged_in' : 'guest'
+                    }
+                },
+                { new: true, upsert: true }
+            );
+
+            return res.json({
+                success: status === 'granted' ? 'Location saved. Thank you.' : 'Location preference saved.',
+                status
+            });
+        } catch (err) {
+            console.error('[Goodbye] Error saving optional location consent:', err);
+            return res.status(500).json({ error: 'Unable to save location preference.' });
+        }
+    });
+
+    // Clear DOB session (logout from /goodbye experience — asks username + DOB again next login)
     const handleGoodbyeLogout = (req, res) => {
         if (req.session) {
             delete req.session.goodbyeVerified;
             delete req.session.goodbyeVerifiedAt;
+            delete req.session.goodbyeReaderUsername;
+            delete req.session.goodbyeReaderKey;
         }
         const respond = () => {
             if (req.method === 'POST') {
@@ -1554,6 +1766,8 @@ function createGoodbyeRouter() {
             return res.render('goodbye-questions', {
                 csrfToken: req.csrfToken ? req.csrfToken() : '',
                 postLoginMessage: (cfg && cfg.postLoginMessage) ? cfg.postLoginMessage : '',
+                readerUsername: (req.session && req.session.goodbyeReaderUsername) || (progressDoc && progressDoc.readerUsername) || '',
+                needsLocationPrompt: !Boolean(progressDoc && progressDoc.locationPrompted),
                 progressSummary: {
                     currentQuestionNum: releaseState.currentQuestionNum,
                     windowOpen: releaseState.windowOpen,
@@ -1872,9 +2086,11 @@ function createGoodbyeRouter() {
                 return res.status(400).json({ error: 'Please enter a message before posting.' });
             }
 
-            const rawName = isLoggedIn
-                ? (req.body && req.body.authorName) || req.user.displayName || req.user.username
-                : (req.body && req.body.authorName) || 'Anonymous Visitor';
+            const rawName = (req.session && req.session.goodbyeReaderUsername)
+                ? ((req.body && req.body.authorName) || req.session.goodbyeReaderUsername)
+                : (isLoggedIn
+                    ? ((req.body && req.body.authorName) || req.user.displayName || req.user.username)
+                    : ((req.body && req.body.authorName) || 'Anonymous Visitor'));
             const authorName = sanitizePlainText(rawName, 80) || 'Anonymous Visitor';
 
             let questionNum = null;

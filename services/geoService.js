@@ -221,10 +221,38 @@ function computeVisitorHash({ truncatedIp, userId, sessionId, now = new Date() }
 }
 
 /**
+ * Normalizes a visitor-entered reader username for consistent lookup across logins/devices.
+ */
+function normalizeReaderUsername(rawUsername) {
+    const display = String(rawUsername || '')
+        .replace(/[\u0000-\u001F\u007F]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 40);
+    return {
+        display,
+        normalized: display.toLowerCase()
+    };
+}
+
+/**
+ * Computes a stable opaque key for a DOB reader username so their reading progress
+ * persists across sessions (>24h), devices, browsers, and cleared cookies.
+ */
+function computeGoodbyeReaderKey(rawUsername) {
+    const { normalized } = normalizeReaderUsername(rawUsername);
+    if (!normalized) return null;
+    return `un_${hmacShort(`reader:${normalized}`, 24)}`;
+}
+
+/**
  * Computes an opaque server-side key to allow the admin Combined View to correlate
  * geographic analytics, comments, and reading progress without storing raw IDs.
  */
 function computeVisitorKey(req) {
+    if (req && req.session && req.session.goodbyeReaderKey) {
+        return String(req.session.goodbyeReaderKey);
+    }
     if (req && req.user && req.user._id) {
         return `uk_${hmacShort(`user:${req.user._id}`, 24)}`;
     }
@@ -594,6 +622,8 @@ module.exports = {
     isPrivateOrLocalIp,
     truncateIp,
     computeVisitorHash,
+    normalizeReaderUsername,
+    computeGoodbyeReaderKey,
     computeVisitorKey,
     computeSessionRef,
     normalizeBrowserCategory,

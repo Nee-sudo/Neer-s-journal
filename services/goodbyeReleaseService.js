@@ -68,6 +68,11 @@ const CURIOSITY_TIERS = [
     }
 ];
 
+function getDefaultReadQ1Timestamp(now = new Date()) {
+    const ref = now instanceof Date ? now : new Date(now);
+    return new Date(ref.getTime() - 48 * 60 * 60 * 1000);
+}
+
 function getReleaseTimezone() {
     return process.env.GOODBYE_RELEASE_TIMEZONE || 'Asia/Kolkata';
 }
@@ -310,10 +315,10 @@ function isInsideReadingWindow(date = new Date(), timeZone = getReleaseTimezone(
 }
 
 /**
- * Evaluates sequential daily window release & 6:30 AM re-lock state:
- * - Questions are unblocked strictly between 11:00 PM and 6:30 AM (in configured timezone).
- * - A question that has been READ is automatically locked again at the next 6:30 AM after it was read
- *   (stays readable for the remainder of that same 11:00 PM – 6:30 AM window, then locks permanently).
+ * Evaluates sequential daily window release & 6:30 AM lock state:
+ * - Questions (including already-read questions) are accessible strictly between 11:00 PM and 6:30 AM
+ *   (in configured timezone).
+ * - Already-read questions lock outside that window and reopen every night at 11:00 PM – 6:30 AM.
  * - The next unread sequential question unlocks at the next 11:00 PM after the previous question was read.
  */
 function evaluateReleaseState(progressRecord, now = new Date(), customTimezone = null, customQuestions = null) {
@@ -349,19 +354,18 @@ function evaluateReleaseState(progressRecord, now = new Date(), customTimezone =
         let unlocksAt = null;
         let locksAt = null;
 
-        if (isRead && readAt) {
-            // Read questions re-lock permanently at the 6:30 AM following their readAt
-            const relockTime = getNextLockAt(readAt, timeZone);
-            if (now.getTime() >= relockTime.getTime()) {
-                unlocked = false;
-                relocked = true;
-            } else if (windowOpen) {
+        if (isRead) {
+            // Already-read questions are unlocked every night between 11:00 PM and 6:30 AM,
+            // and locked outside that window until the next 11:00 PM.
+            if (windowOpen) {
                 unlocked = true;
-                locksAt = relockTime;
+                relocked = false;
+                locksAt = currentWindowCloseAt;
             } else {
-                // Read outside window (rare edge case) -> locked once 6:30 AM arrives or immediately outside window
                 unlocked = false;
                 relocked = true;
+                unlocksAt = nextWindowOpenAt;
+                if (!nextUnlockAt) nextUnlockAt = unlocksAt;
             }
         } else if (q.num === 1) {
             if (windowOpen) {
@@ -499,6 +503,7 @@ function formatDisplayDateTime(dateInput, timeZone = getReleaseTimezone()) {
 
 module.exports = {
     CURIOSITY_TIERS,
+    getDefaultReadQ1Timestamp,
     sanitizeSafeHttpUrl,
     getReleaseTimezone,
     getTierForQuestion,
