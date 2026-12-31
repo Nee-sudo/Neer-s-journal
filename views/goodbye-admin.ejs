@@ -604,7 +604,7 @@
                         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.75rem; margin-bottom:0.9rem;">
                             <div>
                                 <h2 style="font-family:var(--gb-font-serif); font-size:1.25rem; margin:0;">Chronological Visit Timeline</h2>
-                                <p style="font-size:0.76rem; color:var(--gb-muted); margin:0.15rem 0 0;">Click any row to inspect full record details. Select checkboxes to place records on Preservation Hold.</p>
+                                <p style="font-size:0.76rem; color:var(--gb-muted); margin:0.15rem 0 0;">Click any row to inspect full record details. Select checkboxes to hold or delete multiple records at once.</p>
                             </div>
                             <div style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center;">
                                 <select id="timelineSort" class="gb-select" style="width:auto; padding:0.4rem 0.65rem; font-size:0.76rem;">
@@ -619,6 +619,9 @@
                                 </select>
                                 <button type="button" id="holdSelectedBtn" class="gb-btn-ghost" style="padding:0.4rem 0.75rem; font-size:0.75rem; display:none;">
                                     <i class="fas fa-lock"></i> Hold Selected (<span id="selectedCountSpan">0</span>)
+                                </button>
+                                <button type="button" id="deleteSelectedBtn" class="gb-btn-danger" style="padding:0.4rem 0.75rem; font-size:0.75rem; display:none;">
+                                    <i class="fas fa-trash-alt"></i> Delete Selected (<span id="selectedDeleteCountSpan">0</span>)
                                 </button>
                             </div>
                         </div>
@@ -1784,11 +1787,19 @@
         }
 
         function updateHoldSelectedBtn() {
+            const count = selectedVisitIds.size;
             const btn = document.getElementById('holdSelectedBtn');
             const span = document.getElementById('selectedCountSpan');
-            if (!btn || !span) return;
-            span.textContent = String(selectedVisitIds.size);
-            btn.style.display = selectedVisitIds.size > 0 ? 'inline-flex' : 'none';
+            if (btn && span) {
+                span.textContent = String(count);
+                btn.style.display = count > 0 ? 'inline-flex' : 'none';
+            }
+            const delBtn = document.getElementById('deleteSelectedBtn');
+            const delSpan = document.getElementById('selectedDeleteCountSpan');
+            if (delBtn && delSpan) {
+                delSpan.textContent = String(count);
+                delBtn.style.display = count > 0 ? 'inline-flex' : 'none';
+            }
         }
 
         function renderTimeline(data) {
@@ -2488,6 +2499,23 @@
             document.getElementById('selectAllVisits').checked = false;
             toast(out.success || 'Preservation hold placed.');
             loadAnalytics(); loadEvidence();
+        });
+
+        document.getElementById('deleteSelectedBtn').addEventListener('click', async () => {
+            if (!selectedVisitIds.size) return;
+            const count = selectedVisitIds.size;
+            if (!confirm(`Delete ${count} selected visit record(s)?\n\nRecords on Preservation Hold will be skipped.`)) return;
+            const res = await fetch('/api/goodbye/admin/analytics/visits/bulk-delete', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ visitIds: Array.from(selectedVisitIds) })
+            });
+            const out = await res.json();
+            if (!res.ok) return toast(out.error || 'Bulk delete failed', 'err');
+            selectedVisitIds.clear();
+            document.getElementById('selectAllVisits').checked = false;
+            toast(out.success || 'Selected records deleted.');
+            loadAnalytics();
         });
 
         function renderCompareRangesResult(out) {

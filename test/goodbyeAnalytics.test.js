@@ -1249,4 +1249,50 @@ describe('/goodbye Strict Auth, Separate Answer Reader & Geographic Analytics Su
             expect(afterDel.body.schedule.slots[0].photoIds).toEqual([]);
         });
     });
+
+    describe('Bulk Delete Selected Visits (Preservation Hold Aware)', () => {
+        it('deletes multiple selected visits at once, skips preservation-held records, and enforces RBAC', async () => {
+            await request(app).post('/api/goodbye/admin/analytics/visits/bulk-delete').expect(403); // CSRF / unauth
+
+            const adminAgent = request.agent(app);
+            await loginAsAdmin(adminAgent);
+            const csrf = await getCsrf(adminAgent);
+
+            const v1 = await GoodbyeVisit.create({ visitorHash: 'h1', visitorKey: 'k1', country: 'India', countryCode: 'IN', truncatedIp: '49.37.251.0/24', preservationHold: false });
+            const v2 = await GoodbyeVisit.create({ visitorHash: 'h2', visitorKey: 'k2', country: 'India', countryCode: 'IN', truncatedIp: '49.37.251.0/24', preservationHold: false });
+            const vHeld = await GoodbyeVisit.create({ visitorHash: 'h3', visitorKey: 'k3', country: 'Uzbekistan', countryCode: 'UZ', truncatedIp: '213.230.79.0/24', preservationHold: true, holdId: 'HOLD-TEST' });
+            const vKeep = await GoodbyeVisit.create({ visitorHash: 'h4', visitorKey: 'k4', country: 'Japan', countryCode: 'JP', truncatedIp: '133.242.1.0/24', preservationHold: false });
+
+            // Empty list -> 400
+            await adminAgent.post('/api/goodbye/admin/analytics/visits/bulk-delete')
+                .set('CSRF-Token', csrf)
+                .send({ visitIds: [] })
+                .expect(400);
+
+            // Admin page includes the new Delete Selected button
+            const adminHtml = await adminAgent.get('/goodbye/admin').expect(200);
+            expect(adminHtml.text).toContain('deleteSelectedBtn');
+            expect(adminHtml.text).toContain('Delete Selected');
+
+            // Only held selected -> 409
+            const onlyHeld = await adminAgent.post('/api/goodbye/admin/analytics/visits/bulk-delete')
+                .set('CSRF-Token', csrf)
+                .send({ visitIds: [String(vHeld._id)] })
+                .expect(409);
+            expect(onlyHeld.body.skippedHeldCount).toBe(1);
+
+            // Mix of deletable + held -> deletes 2, skips 1 held, leaves unselected untouched
+            const res = await adminAgent.post('/api/goodbye/admin/analytics/visits/bulk-delete')
+                .set('CSRF-Token', csrf)
+                .send({ visitIds: [String(v1._id), String(v2._id), String(vHeld._id)] })
+                .expect(200);
+
+            expect(res.body.deletedCount).toBe(2);
+            expect(res.body.skippedHeldCount).toBe(1);
+            expect(await GoodbyeVisit.findById(v1._id)).toBeNull();
+            expect(await GoodbyeVisit.findById(v2._id)).toBeNull();
+            expect(await GoodbyeVisit.findById(vHeld._id)).not.toBeNull();
+            expect(await GoodbyeVisit.findById(vKeep._id)).not.toBeNull();
+        });
+    });
 });

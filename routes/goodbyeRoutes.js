@@ -976,6 +976,61 @@ function createGoodbyeRouter() {
         }
     });
 
+    router.post('/api/goodbye/admin/analytics/visits/bulk-delete', authorize(PERMISSIONS.ANALYTICS_VIEW), async (req, res) => {
+        try {
+            const rawIds = req.body && Array.isArray(req.body.visitIds) ? req.body.visitIds : null;
+            if (!rawIds || rawIds.length === 0) {
+                return res.status(400).json({ error: 'Select at least one visit record to delete.' });
+            }
+            if (rawIds.length > 500) {
+                return res.status(400).json({ error: 'You can delete at most 500 visit records at once.' });
+            }
+
+            const validIds = Array.from(new Set(
+                rawIds
+                    .map(id => String(id || '').trim())
+                    .filter(id => mongoose.Types.ObjectId.isValid(id))
+            ));
+            if (validIds.length === 0) {
+                return res.status(400).json({ error: 'No valid visit record IDs provided.' });
+            }
+
+            const baseFilter = { _id: { $in: validIds } };
+            const skippedHeldCount = await GoodbyeVisit.countDocuments({ ...baseFilter, preservationHold: true });
+            const result = await GoodbyeVisit.deleteMany({ ...baseFilter, preservationHold: { $ne: true } });
+            const deletedCount = result && typeof result.deletedCount === 'number' ? result.deletedCount : 0;
+
+            if (deletedCount === 0 && skippedHeldCount > 0) {
+                return res.status(409).json({
+                    error: `None deleted — all ${skippedHeldCount} selected record(s) are protected by an active preservation hold. Release the hold before deleting.`,
+                    deletedCount: 0,
+                    skippedHeldCount
+                });
+            }
+
+            await logAuditAction(
+                req,
+                'BULK_DELETE_SELECTED_GOODBYE_VISITS',
+                'GoodbyeVisit',
+                { requestedCount: validIds.length },
+                { deletedCount, skippedHeldCount },
+                'SUCCESS'
+            );
+
+            const heldNote = skippedHeldCount > 0
+                ? ` (${skippedHeldCount} preservation-held record(s) skipped.)`
+                : '';
+            return res.json({
+                success: `Deleted ${deletedCount} selected visit record(s).${heldNote}`,
+                deletedCount,
+                skippedHeldCount
+            });
+        } catch (err) {
+            console.error('[GoodbyeAdmin] Error bulk deleting selected visits:', err);
+            return res.status(500).json({ error: 'Failed to delete selected visit records.' });
+        }
+    });
+
     router.delete('/api/goodbye/admin/analytics/visits/:id', authorize(PERMISSIONS.ANALYTICS_VIEW), async (req, res) => {
         try {
             const { id } = req.params;
